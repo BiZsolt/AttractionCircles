@@ -1,0 +1,105 @@
+"""Unit tests for spatial math, category classification, deduplication, and scoring."""
+
+from app.core.categories import (
+    classify_from_text,
+    classify_osm_tags,
+    classify_wikidata_qids,
+)
+from app.core.deduplicator import deduplicate_places, normalize_name
+from app.core.geo import haversine_km, parse_wkt_point, ring_sample_points
+from app.core.scoring import rank_and_filter_attractions
+from app.models import MainCategory, RawPlace
+
+
+def test_geo_helpers():
+    dist = haversine_km(47.4979, 19.0402, 47.5071, 19.0457)
+    assert 0.8 < dist < 1.3
+
+    pt = parse_wkt_point("POINT(19.0402 47.4979)")
+    assert pt == (47.4979, 19.0402)
+
+    poly = parse_wkt_point("POLYGON((19.0 47.0, 19.2 47.0, 19.2 47.2, 19.0 47.2, 19.0 47.0))")
+    assert poly is not None
+    assert abs(poly[0] - 47.1) < 1e-6
+    assert abs(poly[1] - 19.1) < 1e-6
+
+    assert len(ring_sample_points(47.5, 19.0, 10.0)) == 1
+    assert len(ring_sample_points(47.5, 19.0, 20.0)) == 7
+    assert len(ring_sample_points(47.5, 19.0, 50.0)) == 13
+
+
+def test_osm_classification_and_noise_rejection():
+    assert classify_osm_tags({"natural": "waterfall"}) == "waterfall"
+    assert classify_osm_tags({"historic": "castle"}) == "castle_fortification"
+    assert classify_osm_tags({"tourism": "viewpoint"}) == "viewpoint"
+    assert classify_osm_tags({"amenity": "place_of_worship"}) == "church_monastery"
+    assert classify_osm_tags({"route": "hiking"}) == "hiking_trail"
+
+    # Noise objects must be rejected
+    assert classify_osm_tags({"tourism": "apartment"}) is None
+    assert classify_osm_tags({"tourism": "hotel"}) is None
+    assert classify_osm_tags({"amenity": "parking"}) is None
+    assert classify_osm_tags({"amenity": "supermarket"}) is None
+    assert classify_osm_tags({"highway": "bus_stop"}) is None
+    assert classify_osm_tags({"historic": "milestone"}) is None
+
+
+def test_wikidata_and_text_classification():
+    assert classify_wikidata_qids(["Q23413"]) == "castle_fortification"
+    assert classify_wikidata_qids(["Q34038"]) == "waterfall"
+    assert classify_from_text("Ruins of Visegrád Citadel", "medieval fortress") == "castle_fortification"
+    assert classify_from_text("Line 4 Bus Stop", "public transit stop") is None
+
+
+def test_deduplication_merges_by_qid_and_spatial_name():
+    assert normalize_name("The Buda Castle!") == "buda castle"
+
+    raw = [
+        RawPlace(
+            source="osm",
+            source_id="way/1",
+            name="Buda Castle",
+            lat=47.4961,
+            lon=19.0396,
+            category=MainCategory.HISTORY,
+            subcategory="castle_fortification",
+            wikidata_id="Q190362",
+            source_url="https://www.openstreetmap.org/way/1",
+        ),
+        RawPlace(
+            source="wikipedia",
+            source_id="99",
+            name="Buda Castle",
+            lat=47.4962,
+            lon=19.0397,
+            category=MainCategory.HISTORY,
+            subcategory="castle_fortification",
+            description="Buda Castle is the historical castle and palace complex.",
+            wikidata_id="Q190362",
+            wikipedia_url="https://en.wikipedia.org/wiki/Buda_Castle",
+            thumb_url="https://upload.wikimedia.org/thumb.jpg",
+        ),
+        RawPlace(
+            source="unesco",
+            source_id="400",
+            name="Buda Castle Quarter",
+            lat=47.4960,
+            lon=19.0395,
+            category=MainCategory.ARCHITECTURE_CULTURE,
+            subcategory="unesco_heritage",
+            is_unesco=True,
+            unesco_id="400",
+        ),
+    ]
+
+    merged = deduplicate_places(raw, 47.4979, 19.0402, 10.0)
+    assert len(merged) == 1
+    item = merged[0]
+    assert set(item.sources) == {"osm", "wikipedia", "unesco"}
+    assert item.is_unesco is True
+    assert item.wikipedia_url == "https://en.wikipedia.org/wiki/Buda_Castle"
+    assert item.subcategory == "castle_fortification"
+
+    ranked = rank_and_filter_attractions(merged)
+    assert len(ranked) == 1
+    assert ranked[0].score >= 60.0

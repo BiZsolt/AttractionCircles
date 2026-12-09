@@ -1,0 +1,23 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Runtime SQLite cache & local secrets
+data/
+.env
+*.db
+*.db-wal
+*.db-shm
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,6 +1,6 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=6";
 
 const CATEGORY_LABELS = {
   nature: "Nature",
@@ -98,17 +98,28 @@ export function renderDetailPanel(panelEl, contentEl, attr) {
 
   const extLinks = [];
   if (attr.wikipedia_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikipedia_url)}" target="_blank" rel="noopener">Wikipedia</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikipedia_url)}" target="_blank" rel="noopener noreferrer">Wikipedia</a>`);
   }
   if (attr.wikidata_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikidata_url)}" target="_blank" rel="noopener">Wikidata</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikidata_url)}" target="_blank" rel="noopener noreferrer">Wikidata</a>`);
   }
   if (attr.osm_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.osm_url)}" target="_blank" rel="noopener">OpenStreetMap</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.osm_url)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>`);
   }
   if (attr.official_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.official_url)}" target="_blank" rel="noopener">Official Site</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.official_url)}" target="_blank" rel="noopener noreferrer">Official Site</a>`);
   }
+
+  const contextParts = [attr.subcategory_label];
+  if (attr.heritage_status) contextParts.push(attr.heritage_status);
+  if (attr.elevation_m !== null && attr.elevation_m !== undefined) {
+    contextParts.push(`elevation ${Math.round(attr.elevation_m)} m`);
+  }
+  if (attr.inception) contextParts.push(`origin ${attr.inception}`);
+  const aiPrompt = `Tell me about "${attr.name}" (${contextParts.join(", ")}) near coordinates ${lat}, ${lon}. Briefly explain its history or natural significance, why it is worth visiting, and any practical tips for travelers.`;
+  const encodedPrompt = encodeURIComponent(aiPrompt);
+  const perplexityUrl = `https://www.perplexity.ai/search?q=${encodedPrompt}`;
+  const claudeUrl = `https://claude.ai/new?q=${encodedPrompt}`;
 
   const attributionHtml =
     attr.image_attribution || attr.image_license
@@ -125,14 +136,14 @@ export function renderDetailPanel(panelEl, contentEl, attr) {
       </div>
       <h2 class="detail-title">${escapeHtml(attr.name)}</h2>
       <div class="detail-facts">${facts.join("")}</div>
-      <p class="detail-desc">${escapeHtml(attr.description || attr.short_description || "Discovered from open geographic records. Open Wikipedia or OpenStreetMap links below for more context.")}</p>
+      <p class="detail-desc">${escapeHtml(attr.description || attr.short_description || "No summary description is available in open databases yet. Use Wikipedia or Ask AI below to learn more.")}</p>
 
       <div class="nav-section">
         <h3>Navigate / Directions</h3>
         <div class="nav-grid">
-          <a class="nav-btn primary" href="${googleMapsUrl}" target="_blank" rel="noopener">Google Maps</a>
-          <a class="nav-btn" href="${osmDirectionsUrl}" target="_blank" rel="noopener">OSM Directions</a>
-          <a class="nav-btn" href="${appleMapsUrl}" target="_blank" rel="noopener">Apple Maps</a>
+          <a class="nav-btn primary" href="${googleMapsUrl}" target="_blank" rel="noopener noreferrer">Google Maps</a>
+          <a class="nav-btn" href="${osmDirectionsUrl}" target="_blank" rel="noopener noreferrer">OSM Directions</a>
+          <a class="nav-btn" href="${appleMapsUrl}" target="_blank" rel="noopener noreferrer">Apple Maps</a>
           <a class="nav-btn" href="${geoUri}">Device Maps App</a>
         </div>
       </div>
@@ -142,10 +153,39 @@ export function renderDetailPanel(panelEl, contentEl, attr) {
           ? `<div class="links-section"><h3>Learn More</h3><div class="ext-links">${extLinks.join("")}</div></div>`
           : ""
       }
+
+      <div class="links-section ai-section">
+        <h3>Ask AI Summary</h3>
+        <div class="ai-actions">
+          <a class="ext-link ai-link" href="${perplexityUrl}" target="_blank" rel="noopener noreferrer">Ask Perplexity</a>
+          <a class="ext-link ai-link" href="${claudeUrl}" target="_blank" rel="noopener noreferrer">Ask Claude</a>
+          <button type="button" class="ext-link ai-copy-btn" id="btn-copy-ai-prompt">Copy AI Prompt</button>
+        </div>
+        <p class="ai-hint">Opens in your own AI account or copies a ready-to-paste prompt for Gemini / ChatGPT.</p>
+      </div>
+
       ${attributionHtml}
     </div>
   `;
 
+  const copyBtn = contentEl.querySelector("#btn-copy-ai-prompt");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(aiPrompt);
+        copyBtn.textContent = "Prompt Copied!";
+        copyBtn.classList.add("copied");
+        setTimeout(() => {
+          copyBtn.textContent = "Copy AI Prompt";
+          copyBtn.classList.remove("copied");
+        }, 2000);
+      } catch {
+        window.prompt("Copy this AI prompt:", aiPrompt);
+      }
+    });
+  }
+
+  panelEl.scrollTop = 0;
   panelEl.classList.remove("hidden");
 }
 
@@ -162,7 +202,7 @@ export function renderSourcesStatus(container, sources) {
       <div class="source-row">
         <div>
           <strong>${escapeHtml(s.label)}</strong>
-          <div style="font-size:0.73rem;color:#64748b">${escapeHtml(s.message || "")}${s.elapsed_ms ? ` &bull; ${s.elapsed_ms} ms` : ""}</div>
+          <div style="font-size:0.73rem;color:#a8c2ca">${escapeHtml(s.message || "")}${s.elapsed_ms ? ` &bull; ${s.elapsed_ms} ms` : ""}</div>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
           <span style="font-weight:700">${s.count}</span>

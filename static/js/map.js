@@ -1,10 +1,10 @@
 /** Map setup, base layers, radius circle visualization, and clustered markers. */
 
 export const CATEGORY_COLORS = {
-  nature: "#10b981",
-  history: "#d97706",
-  architecture_culture: "#6366f1",
-  recreation: "#0ea5e9",
+  nature: "#2dd4bf",
+  history: "#e5a955",
+  architecture_culture: "#7dd3fc",
+  recreation: "#38bdf8",
 };
 
 const CATEGORY_GLYPHS = {
@@ -115,10 +115,10 @@ export function createMapController(containerId, onLocationSelect) {
       searchCircle = L.circle(latlng, {
         radius: radiusMeters,
         color: "#0f766e",
-        weight: 2,
-        opacity: 0.85,
-        fillColor: "#14b8a6",
-        fillOpacity: 0.1,
+        weight: 2.5,
+        opacity: 0.9,
+        fillColor: "#2dd4bf",
+        fillOpacity: 0.12,
         interactive: false,
       }).addTo(map);
     } else {

@@ -1,7 +1,7 @@
 /** Main application state, API calls, filtering, and event wiring. */
 
-import { createMapController } from "./map.js?v=4";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=4";
+import { createMapController } from "./map.js?v=6";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=6";
 
 const state = {
   lat: null,
@@ -19,7 +19,9 @@ const state = {
 };
 
 const el = {
-  onboarding: document.getElementById("onboarding-banner"),
+  hudCollapsible: document.getElementById("hud-collapsible"),
+  btnMobileControls: document.getElementById("btn-mobile-controls"),
+  mobileRadiusTag: document.getElementById("mobile-radius-tag"),
   sidebar: document.getElementById("sidebar"),
   reopenBtn: document.getElementById("btn-reopen-sidebar"),
   reopenCount: document.getElementById("reopen-count"),
@@ -32,6 +34,7 @@ const el = {
   btnUnescoOnly: document.getElementById("btn-unesco-only"),
   detailPanel: document.getElementById("detail-panel"),
   detailContent: document.getElementById("detail-content"),
+  btnBackDetail: document.getElementById("btn-back-detail"),
   btnCloseDetail: document.getElementById("btn-close-detail"),
   btnLocate: document.getElementById("btn-locate"),
   btnBioToggle: document.getElementById("btn-bio-toggle"),
@@ -44,18 +47,28 @@ const el = {
 };
 
 const mapCtrl = createMapController("map", (lat, lon, opts) => {
+  closeMobileControls();
   selectPoint(lat, lon, opts);
 });
 
 // Load saved optional OpenTripMap key
 el.otmKeyInput.value = localStorage.getItem("otm_api_key") || "";
 
+function isMobileViewport() {
+  return window.matchMedia("(max-width: 820px)").matches;
+}
+
+function closeMobileControls() {
+  el.hudCollapsible.classList.remove("open");
+  el.btnMobileControls.classList.remove("active");
+  el.btnMobileControls.setAttribute("aria-expanded", "false");
+}
+
 function selectPoint(lat, lon, { pan = true, fitBounds = false } = {}) {
   state.lat = lat;
   state.lon = lon;
   state.selectedId = null;
 
-  el.onboarding.classList.add("hidden");
   el.sidebar.classList.remove("collapsed");
   el.reopenBtn.classList.add("hidden");
   renderDetailPanel(el.detailPanel, el.detailContent, null);
@@ -175,10 +188,29 @@ function applyFiltersAndRender() {
 
 function handleSelectAttraction(attr) {
   state.selectedId = attr.id;
+  closeMobileControls();
   mapCtrl.highlightAttraction(attr);
   renderDetailPanel(el.detailPanel, el.detailContent, attr);
   applyFiltersAndRender();
 }
+
+function closeDetailView({ restoreSidebar = false } = {}) {
+  state.selectedId = null;
+  mapCtrl.highlightAttraction(null);
+  renderDetailPanel(el.detailPanel, el.detailContent, null);
+  if (restoreSidebar && state.lat !== null) {
+    el.sidebar.classList.remove("collapsed");
+    el.reopenBtn.classList.add("hidden");
+  }
+  applyFiltersAndRender();
+}
+
+// Mobile Controls Toggle
+el.btnMobileControls.addEventListener("click", () => {
+  const isOpen = el.hudCollapsible.classList.toggle("open");
+  el.btnMobileControls.classList.toggle("active", isOpen);
+  el.btnMobileControls.setAttribute("aria-expanded", String(isOpen));
+});
 
 // Radius buttons — update circle & re-query immediately without re-clicking map
 document.getElementById("radius-pills").addEventListener("click", (e) => {
@@ -188,27 +220,18 @@ document.getElementById("radius-pills").addEventListener("click", (e) => {
   if (!r || r === state.radiusKm) return;
 
   state.radiusKm = r;
+  el.mobileRadiusTag.textContent = `${r} km`;
   document.querySelectorAll(".radius-btn").forEach((b) => b.classList.remove("active"));
   btn.classList.add("active");
+
+  if (isMobileViewport()) {
+    closeMobileControls();
+  }
 
   if (state.lat !== null && state.lon !== null) {
     mapCtrl.setSearchArea(state.lat, state.lon, state.radiusKm, { fitBounds: true });
     fetchAttractions();
   }
-});
-
-// Sample destination quick-jump chips
-document.querySelectorAll(".sample-chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    const lat = Number(chip.dataset.lat);
-    const lon = Number(chip.dataset.lon);
-    const r = Number(chip.dataset.r || 10);
-    state.radiusKm = r;
-    document.querySelectorAll(".radius-btn").forEach((b) => {
-      b.classList.toggle("active", Number(b.dataset.radius) === r);
-    });
-    selectPoint(lat, lon, { fitBounds: true });
-  });
 });
 
 // Category filter chips
@@ -245,19 +268,22 @@ document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
 });
 
 el.reopenBtn.addEventListener("click", () => {
+  closeMobileControls();
   el.sidebar.classList.remove("collapsed");
   el.reopenBtn.classList.add("hidden");
 });
 
+el.btnBackDetail.addEventListener("click", () => {
+  closeDetailView({ restoreSidebar: true });
+});
+
 el.btnCloseDetail.addEventListener("click", () => {
-  state.selectedId = null;
-  mapCtrl.highlightAttraction(null);
-  renderDetailPanel(el.detailPanel, el.detailContent, null);
-  applyFiltersAndRender();
+  closeDetailView({ restoreSidebar: false });
 });
 
 // Geolocation "Near Me"
 el.btnLocate.addEventListener("click", () => {
+  closeMobileControls();
   if (!navigator.geolocation) {
     alert("Geolocation is not supported by your browser.");
     return;
@@ -277,6 +303,7 @@ el.btnLocate.addEventListener("click", () => {
 el.btnBioToggle.addEventListener("click", () => {
   state.includeBiodiversity = !state.includeBiodiversity;
   el.btnBioToggle.classList.toggle("active", state.includeBiodiversity);
+  el.btnBioToggle.setAttribute("aria-checked", String(state.includeBiodiversity));
   if (state.lat !== null && state.lon !== null) {
     fetchAttractions();
   }
@@ -284,6 +311,7 @@ el.btnBioToggle.addEventListener("click", () => {
 
 // Sources modal
 el.btnSources.addEventListener("click", () => {
+  closeMobileControls();
   renderSourcesStatus(el.sourcesStatusList, state.sources);
   el.sourcesModal.classList.remove("hidden");
 });

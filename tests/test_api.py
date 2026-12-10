@@ -18,6 +18,15 @@ def test_health_and_categories():
     assert js_res.status_code == 200
     assert "javascript" in js_res.headers.get("content-type", "")
 
+    fav_res = client.get("/favicon.ico")
+    assert fav_res.status_code == 200
+    assert len(fav_res.content) > 100
+
+    geo_coord = client.get("/api/geocode?q=47.4979,%2019.0402")
+    assert geo_coord.status_code == 200
+    assert geo_coord.json()["results"][0]["lat"] == 47.4979
+    assert geo_coord.json()["results"][0]["lon"] == 19.0402
+
     cats = client.get("/api/categories")
     assert cats.status_code == 200
     data = cats.json()

@@ -1,7 +1,7 @@
 /** Main application state, API calls, filtering, and event wiring. */
 
-import { createMapController } from "./map.js?v=6";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=6";
+import { createMapController, escapeHtml } from "./map.js?v=8";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=8";
 
 const state = {
   lat: null,
@@ -22,6 +22,10 @@ const el = {
   hudCollapsible: document.getElementById("hud-collapsible"),
   btnMobileControls: document.getElementById("btn-mobile-controls"),
   mobileRadiusTag: document.getElementById("mobile-radius-tag"),
+  gotoForm: document.getElementById("goto-form"),
+  gotoInput: document.getElementById("goto-input"),
+  gotoSubmit: document.getElementById("goto-submit"),
+  gotoDropdown: document.getElementById("goto-dropdown"),
   sidebar: document.getElementById("sidebar"),
   reopenBtn: document.getElementById("btn-reopen-sidebar"),
   reopenCount: document.getElementById("reopen-count"),
@@ -210,6 +214,101 @@ el.btnMobileControls.addEventListener("click", () => {
   const isOpen = el.hudCollapsible.classList.toggle("open");
   el.btnMobileControls.classList.toggle("active", isOpen);
   el.btnMobileControls.setAttribute("aria-expanded", String(isOpen));
+});
+
+function parseCoordinatesInput(text) {
+  const match = String(text || "").match(
+    /^\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*([NSns])?\s*[,;\s]+\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*([EWew])?\s*$/
+  );
+  if (!match) return null;
+  let lat = Number(match[1]);
+  const latHemi = (match[2] || "").toUpperCase();
+  let lon = Number(match[3]);
+  const lonHemi = (match[4] || "").toUpperCase();
+  if (latHemi === "S") lat = -Math.abs(lat);
+  else if (latHemi === "N") lat = Math.abs(lat);
+  if (lonHemi === "W") lon = -Math.abs(lon);
+  else if (lonHemi === "E") lon = Math.abs(lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+function hideGotoDropdown() {
+  el.gotoDropdown.classList.add("hidden");
+  el.gotoDropdown.innerHTML = "";
+}
+
+function showGotoResults(results) {
+  if (!results.length) {
+    el.gotoDropdown.innerHTML = '<div class="goto-empty">No matching place found. Try "City, Country" or "lat, lon".</div>';
+    el.gotoDropdown.classList.remove("hidden");
+    return;
+  }
+  el.gotoDropdown.innerHTML = results
+    .map(
+      (r, idx) => `
+      <button type="button" class="goto-option" data-idx="${idx}" role="option">
+        <strong>${escapeHtml(r.name)}</strong>
+        <span>${escapeHtml(r.subtitle || `${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}`)}</span>
+      </button>`
+    )
+    .join("");
+  el.gotoDropdown.classList.remove("hidden");
+
+  el.gotoDropdown.querySelectorAll(".goto-option").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const chosen = results[Number(btn.dataset.idx)];
+      if (!chosen) return;
+      el.gotoInput.value = chosen.subtitle ? `${chosen.name}, ${chosen.subtitle}` : chosen.name;
+      hideGotoDropdown();
+      closeMobileControls();
+      selectPoint(chosen.lat, chosen.lon, { fitBounds: true });
+    });
+  });
+}
+
+el.gotoForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const query = el.gotoInput.value.trim();
+  if (!query) return;
+
+  const direct = parseCoordinatesInput(query);
+  if (direct) {
+    hideGotoDropdown();
+    closeMobileControls();
+    selectPoint(direct.lat, direct.lon, { fitBounds: true });
+    return;
+  }
+
+  el.gotoSubmit.disabled = true;
+  el.gotoSubmit.textContent = "…";
+  try {
+    const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`);
+    if (!res.ok) throw new Error(`Geocode failed (${res.status})`);
+    const data = await res.json();
+    const results = data.results || [];
+    if (!results.length) {
+      showGotoResults([]);
+      return;
+    }
+    const top = results[0];
+    closeMobileControls();
+    hideGotoDropdown();
+    selectPoint(top.lat, top.lon, { fitBounds: true });
+  } catch (err) {
+    el.gotoDropdown.innerHTML = `<div class="goto-empty">${escapeHtml(err.message)}</div>`;
+    el.gotoDropdown.classList.remove("hidden");
+  } finally {
+    el.gotoSubmit.disabled = false;
+    el.gotoSubmit.textContent = "Go";
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (!el.gotoForm.contains(e.target)) {
+    hideGotoDropdown();
+  }
 });
 
 // Radius buttons — update circle & re-query immediately without re-clicking map

@@ -1,6 +1,6 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=6";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=8";
 
 const CATEGORY_LABELS = {
   nature: "Nature",

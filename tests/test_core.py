@@ -6,7 +6,12 @@ from app.core.categories import (
     classify_wikidata_qids,
 )
 from app.core.deduplicator import deduplicate_places, normalize_name
-from app.core.geo import haversine_km, parse_wkt_point, ring_sample_points
+from app.core.geo import (
+    haversine_km,
+    parse_coordinates_text,
+    parse_wkt_point,
+    ring_sample_points,
+)
 from app.core.scoring import rank_and_filter_attractions
 from app.models import MainCategory, RawPlace
 
@@ -26,6 +31,12 @@ def test_geo_helpers():
     assert len(ring_sample_points(47.5, 19.0, 10.0)) == 1
     assert len(ring_sample_points(47.5, 19.0, 20.0)) == 7
     assert len(ring_sample_points(47.5, 19.0, 50.0)) == 13
+
+    assert parse_coordinates_text("47.4979, 19.0402") == (47.4979, 19.0402)
+    assert parse_coordinates_text("46.5472° N, 7.9821° E") == (46.5472, 7.9821)
+    assert parse_coordinates_text("13.1631 S 72.5450 W") == (-13.1631, -72.5450)
+    assert parse_coordinates_text("95.0, 19.0") is None
+    assert parse_coordinates_text("Hallstatt") is None
 
 
 def test_osm_classification_and_noise_rejection():

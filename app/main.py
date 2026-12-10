@@ -6,6 +6,7 @@ import mimetypes
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, Header, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,11 +14,14 @@ from fastapi.staticfiles import StaticFiles
 # Windows Registry often maps .js to text/plain, which breaks ES module scripts
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/x-icon", ".ico")
 
 from app.cache import SQLiteCache
 from app.config import settings
 from app.core.categories import SUBCATEGORY_META
-from app.models import DiscoveryResponse, MainCategory
+from app.core.geo import parse_coordinates_text
+from app.models import DiscoveryResponse, GeocodeResponse, GeocodeResult, MainCategory
+from app.providers.base import get_json_with_retry
 from app.providers.registry import DiscoveryService
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -38,13 +42,122 @@ if STATIC_DIR.is_dir():
 @app.get("/", include_in_schema=False)
 async def index() -> FileResponse:
     """Serve the single-page interactive map explorer."""
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon() -> FileResponse:
+    """Serve the site favicon."""
+    return FileResponse(STATIC_DIR / "favicon.ico")
 
 
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     """Liveness check endpoint."""
     return {"status": "ok"}
+
+
+@app.get("/api/geocode", response_model=GeocodeResponse)
+async def geocode_place(
+    q: str = Query(..., min_length=1, max_length=160, description="Place name or lat, lon coordinates"),
+) -> GeocodeResponse:
+    """Resolve user-entered coordinates or place names to geographic candidates."""
+    cleaned = q.strip()
+    coords = parse_coordinates_text(cleaned)
+    if coords is not None:
+        lat, lon = coords
+        return GeocodeResponse(
+            query=cleaned,
+            results=[
+                GeocodeResult(
+                    name=f"{lat:.5f}, {lon:.5f}",
+                    subtitle="Direct coordinates",
+                    lat=lat,
+                    lon=lon,
+                    source="coordinates",
+                )
+            ],
+        )
+
+    cache_key = f"geocode:{cleaned.lower()}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return GeocodeResponse.model_validate(cached)
+
+    headers = {"User-Agent": settings.user_agent}
+    results: list[GeocodeResult] = []
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        try:
+            payload = await get_json_with_retry(
+                client,
+                settings.photon_geocode_url,
+                params={"q": cleaned, "limit": 5, "lang": "en"},
+                headers=headers,
+                timeout=8.0,
+                retries=0,
+            )
+            for feat in payload.get("features", []):
+                g_coords = (feat.get("geometry") or {}).get("coordinates") or []
+                props = feat.get("properties") or {}
+                if len(g_coords) < 2:
+                    continue
+                name = (props.get("name") or props.get("city") or cleaned).strip()
+                parts = [
+                    p
+                    for p in (
+                        props.get("city") if props.get("city") != name else None,
+                        props.get("state"),
+                        props.get("country"),
+                    )
+                    if p
+                ]
+                results.append(
+                    GeocodeResult(
+                        name=name,
+                        subtitle=", ".join(parts),
+                        lat=float(g_coords[1]),
+                        lon=float(g_coords[0]),
+                        source="photon",
+                    )
+                )
+        except Exception:
+            pass
+
+        if not results:
+            try:
+                payload = await get_json_with_retry(
+                    client,
+                    settings.open_meteo_geocode_url,
+                    params={"name": cleaned, "count": 5, "language": "en", "format": "json"},
+                    headers=headers,
+                    timeout=8.0,
+                    retries=0,
+                )
+                for item in payload.get("results", []):
+                    parts = [
+                        p
+                        for p in (item.get("admin1"), item.get("country"))
+                        if p
+                    ]
+                    results.append(
+                        GeocodeResult(
+                            name=item.get("name") or cleaned,
+                            subtitle=", ".join(parts),
+                            lat=float(item["latitude"]),
+                            lon=float(item["longitude"]),
+                            source="open-meteo",
+                        )
+                    )
+            except Exception:
+                pass
+
+    response = GeocodeResponse(query=cleaned, results=results)
+    if results:
+        cache.set(cache_key, response.model_dump(mode="json"), 7 * 24 * 3600)
+    return response
 
 
 @app.get("/api/categories")

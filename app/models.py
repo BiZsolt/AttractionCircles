@@ -103,3 +103,20 @@ class DiscoveryResponse(BaseModel):
     attractions: list[Attraction]
     sources: list[SourceStatus]
     category_counts: dict[str, int]
+
+
+class GeocodeResult(BaseModel):
+    """Single resolved location from coordinate parsing or place-name search."""
+
+    name: str
+    subtitle: str = ""
+    lat: float
+    lon: float
+    source: str
+
+
+class GeocodeResponse(BaseModel):
+    """Response payload for /api/geocode."""
+
+    query: str
+    results: list[GeocodeResult]

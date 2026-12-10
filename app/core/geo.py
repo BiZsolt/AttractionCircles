@@ -8,6 +8,35 @@ import re
 EARTH_RADIUS_KM = 6371.0088
 
 _WKT_PAIR_RE = re.compile(r"(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)")
+_COORD_INPUT_RE = re.compile(
+    r"^\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*([NSns])?\s*[,;\s]+\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*([EWew])?\s*$"
+)
+
+
+def parse_coordinates_text(text: str) -> tuple[float, float] | None:
+    """Parse 'lat, lon' or 'lat° N, lon° E' text into validated (lat, lon) coordinates."""
+    if not text:
+        return None
+    match = _COORD_INPUT_RE.match(text)
+    if not match:
+        return None
+    lat = float(match.group(1))
+    lat_hemi = (match.group(2) or "").upper()
+    lon = float(match.group(3))
+    lon_hemi = (match.group(4) or "").upper()
+
+    if lat_hemi == "S":
+        lat = -abs(lat)
+    elif lat_hemi == "N":
+        lat = abs(lat)
+    if lon_hemi == "W":
+        lon = -abs(lon)
+    elif lon_hemi == "E":
+        lon = abs(lon)
+
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return None
+    return lat, lon
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

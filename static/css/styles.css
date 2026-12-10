@@ -203,6 +203,103 @@ html, body, #app {
   gap: 10px;
 }
 
+.goto-form {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px 4px 9px;
+  min-width: 180px;
+  max-width: 215px;
+}
+
+.goto-icon {
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+
+.goto-form input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.77rem;
+  outline: none;
+}
+
+.goto-form input::placeholder {
+  color: var(--text-muted);
+}
+
+.goto-submit {
+  border: 1px solid var(--brass-dim);
+  background: rgba(92, 242, 228, 0.14);
+  color: var(--cyan);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.goto-submit:hover {
+  border-color: var(--cyan);
+  box-shadow: 0 0 8px rgba(92, 242, 228, 0.3);
+}
+
+.goto-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 980;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.goto-option {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.goto-option:hover {
+  border-color: var(--cyan);
+  background: rgba(92, 242, 228, 0.12);
+}
+
+.goto-option strong {
+  font-size: 0.78rem;
+}
+
+.goto-option span {
+  font-size: 0.69rem;
+  color: var(--text-secondary);
+}
+
+.goto-empty {
+  padding: 8px 10px;
+  font-size: 0.75rem;
+  color: var(--coral);
+}
+
 .radius-control {
   display: flex;
   align-items: center;
@@ -1043,7 +1140,38 @@ html, body, #app {
 
 /* Leaflet layer control tweak */
 .leaflet-top.leaflet-right {
-  top: 72px;
+  top: 76px;
+}
+
+@media (max-width: 1380px) {
+  .brand-sub,
+  .control-label {
+    display: none;
+  }
+  .top-bar,
+  .hud-collapsible,
+  .action-pills {
+    gap: 6px;
+  }
+  .goto-form {
+    min-width: 175px;
+    max-width: 210px;
+  }
+  .hud-btn {
+    padding: 7px 9px;
+    font-size: 0.74rem;
+    gap: 5px;
+  }
+  .radius-btn {
+    padding: 4px 7px;
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 1200px) and (min-width: 821px) {
+  .leaflet-top.leaflet-right {
+    top: 112px;
+  }
 }
 
 /* Mobile Responsive & Collapsible HUD */
@@ -1079,6 +1207,11 @@ html, body, #app {
 
   .hud-collapsible.open {
     display: flex;
+  }
+
+  .goto-form {
+    max-width: none;
+    width: 100%;
   }
 
   .radius-control {

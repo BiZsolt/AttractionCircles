@@ -5,23 +5,23 @@ import {
   parseGpxText,
   sampleCirclesAlongSection,
   splitTrackIntoSections,
-} from "./gpx.js?v=14";
+} from "./gpx.js?v=15";
 import {
   RADIUS_PRESETS,
   countryCodeToLang,
   detectInitialLanguage,
   formatDistance,
   t,
-} from "./i18n.js?v=14";
-import { createMapController, escapeHtml } from "./map.js?v=14";
+} from "./i18n.js?v=15";
+import { createMapController, escapeHtml } from "./map.js?v=15";
 import {
   getAllPoiTypesSet,
   getBackendFlagsFromSelection,
   getDefaultSightseeingSet,
   getTreeSummaryText,
   renderPoiTree,
-} from "./poiTree.js?v=14";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=14";
+} from "./poiTree.js?v=15";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=15";
 
 function loadInitialPoiSelection() {
   try {

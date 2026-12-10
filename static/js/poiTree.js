@@ -1,6 +1,6 @@
 /** Unified hierarchical POI Type tree definition, state helpers, and renderer. */
 
-import { t, translateSubcategory } from "./i18n.js?v=14";
+import { t, translateSubcategory } from "./i18n.js?v=15";
 
 export const POI_TREE = [
   {
@@ -21,6 +21,7 @@ export const POI_TREE = [
       "forest_area",
       "wetland",
       "natural_monument",
+      "biodiversity",
     ],
   },
   {
@@ -82,17 +83,26 @@ export const POI_TREE = [
       "camp_site",
       "drinking_water",
       "bike_repair",
-      "biodiversity",
     ],
   },
 ];
+
+const EXTRA_SUBCATS = new Set([
+  "shelter_cabin",
+  "camp_site",
+  "drinking_water",
+  "bike_repair",
+  "biodiversity",
+]);
 
 export function getDefaultSightseeingSet() {
   const set = new Set();
   for (const branch of POI_TREE) {
     if (branch.defaultChecked) {
       for (const child of branch.children) {
-        set.add(child);
+        if (!EXTRA_SUBCATS.has(child)) {
+          set.add(child);
+        }
       }
     }
   }
@@ -235,7 +245,14 @@ export function renderPoiTree({
         cnt.className = "tree-count";
         cnt.textContent = String(subCounts.get(childKey) || 0);
 
-        childLabel.append(cb, text, cnt);
+        childLabel.append(cb, text);
+        if (childKey === "biodiversity") {
+          const tag = document.createElement("span");
+          tag.className = "tree-extra-tag";
+          tag.textContent = t(lang, "liveBadge");
+          childLabel.appendChild(tag);
+        }
+        childLabel.appendChild(cnt);
         childrenWrap.appendChild(childLabel);
       }
 

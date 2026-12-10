@@ -146,7 +146,7 @@ export const TRANSLATIONS = {
     poiSummaryNone: "None selected",
     poiSummarySelected: "{n} selected",
     liveBadge: "extra layer",
-    catExtras: "Shelters, Water & Extra",
+    catExtras: "Shelters, Water & Bike",
   },
   de: {
     brandSub: "Klicke irgendwo auf die Karte, um Orte zu entdecken",
@@ -245,7 +245,7 @@ export const TRANSLATIONS = {
     poiSummaryNone: "Keine ausgewählt",
     poiSummarySelected: "{n} Typen gewählt",
     liveBadge: "Zusatzebene",
-    catExtras: "Schutzhütten, Wasser & Extras",
+    catExtras: "Schutzhütten, Wasser & Rad",
   },
   hu: {
     brandSub: "Kattints bárhová a térképen látnivalók felfedezéséhez",
@@ -344,7 +344,7 @@ export const TRANSLATIONS = {
     poiSummaryNone: "Nincs kijelölve",
     poiSummarySelected: "{n} típus kijelölve",
     liveBadge: "extra réteg",
-    catExtras: "Menedék, víz és extrák",
+    catExtras: "Menedék, víz és kerékpár",
   },
   ro: {
     brandSub: "Dă clic oriunde pe hartă pentru a descoperi locuri",
@@ -443,7 +443,7 @@ export const TRANSLATIONS = {
     poiSummaryNone: "Niciun tip selectat",
     poiSummarySelected: "{n} tipuri selectate",
     liveBadge: "strat extra",
-    catExtras: "Adăposturi, apă și extra",
+    catExtras: "Adăposturi, apă și bicicletă",
   },
 };
 

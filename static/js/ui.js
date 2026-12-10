@@ -1,7 +1,7 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=14";
-import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=14";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=15";
+import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=15";
 
 const CAT_KEY_TO_I18N = {
   nature: "catNature",

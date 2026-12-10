@@ -171,10 +171,45 @@ async def get_categories() -> dict[str, Any]:
             "subcategories": [],
         },
         MainCategory.RECREATION.value: {"label": "Outdoor Recreation", "subcategories": []},
+        MainCategory.UTILITIES.value: {"label": "Shelters, Water & Bike", "subcategories": []},
     }
     for key, (main_cat, label) in SUBCATEGORY_META.items():
         grouped[main_cat.value]["subcategories"].append({"key": key, "label": label})
     return grouped
+
+
+@app.get("/api/reverse-country")
+async def reverse_country(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+) -> dict[str, str]:
+    """Resolve coordinates to an ISO country code for automatic language selection."""
+    cache_key = f"revcountry:{round(lat, 1)}:{round(lon, 1)}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    country_code = ""
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        try:
+            payload = await get_json_with_retry(
+                client,
+                "https://photon.komoot.io/reverse",
+                params={"lat": f"{lat:.5f}", "lon": f"{lon:.5f}", "limit": 1},
+                headers={"User-Agent": settings.user_agent},
+                timeout=6.0,
+                retries=0,
+            )
+            features = payload.get("features") or []
+            if features:
+                country_code = str(
+                    (features[0].get("properties") or {}).get("countrycode") or ""
+                ).upper()
+        except Exception:
+            country_code = ""
+    res = {"country_code": country_code}
+    if country_code:
+        cache.set(cache_key, res, 7 * 24 * 3600)
+    return res
 
 
 @app.get("/api/discover", response_model=DiscoveryResponse)
@@ -191,6 +226,18 @@ async def discover_attractions(
         default=False,
         description="Include clustered iNaturalist wildlife biodiversity hotspots",
     ),
+    include_shelters: bool = Query(
+        default=False,
+        description="Include remote cabins, shelters, bivouacs, and free/backcountry camps",
+    ),
+    include_water: bool = Query(
+        default=False,
+        description="Include drinking water taps and potable springs",
+    ),
+    include_bike_repair: bool = Query(
+        default=False,
+        description="Include public bicycle repair stations and bike shops",
+    ),
     bypass_cache: bool = Query(default=False, description="Force live refresh"),
     x_opentripmap_key: str | None = Header(default=None),
 ) -> DiscoveryResponse:
@@ -200,6 +247,9 @@ async def discover_attractions(
         lon=lon,
         radius_km=radius_km,
         include_biodiversity=include_biodiversity,
+        include_shelters=include_shelters,
+        include_water=include_water,
+        include_bike_repair=include_bike_repair,
         opentripmap_api_key=x_opentripmap_key,
         bypass_cache=bypass_cache,
     )

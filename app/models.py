@@ -15,6 +15,7 @@ class MainCategory(str, Enum):
     HISTORY = "history"
     ARCHITECTURE_CULTURE = "architecture_culture"
     RECREATION = "recreation"
+    UTILITIES = "utilities"
 
 
 class RawPlace(BaseModel):

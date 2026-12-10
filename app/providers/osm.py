@@ -81,8 +81,27 @@ SELECT ?osm ?name ?tourism ?historic ?natural ?amenity ?leisure ?man_made ?herit
 LIMIT {limit}"""
 
 
-def _build_overpass_query(lat: float, lon: float, radius_m: int) -> str:
-    """Build an Overpass QL query for sightseeing-worthy OSM features."""
+def _build_overpass_query(
+    lat: float,
+    lon: float,
+    radius_m: int,
+    *,
+    include_shelters: bool = False,
+    include_water: bool = False,
+    include_bike_repair: bool = False,
+) -> str:
+    """Build an Overpass QL query for sightseeing-worthy OSM features and optional utilities."""
+    extra_clauses: list[str] = []
+    if include_shelters:
+        extra_clauses.append(f'  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["amenity"="shelter"];')
+        extra_clauses.append(f'  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["tourism"~"^(wilderness_hut|camp_site)$"];')
+    if include_water:
+        extra_clauses.append(f'  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["amenity"="drinking_water"];')
+        extra_clauses.append(f'  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["man_made"="water_tap"];')
+    if include_bike_repair:
+        extra_clauses.append(f'  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["amenity"="bicycle_repair_station"];')
+        extra_clauses.append(f'  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["shop"="bicycle"];')
+    extra = ("\n" + "\n".join(extra_clauses)) if extra_clauses else ""
     return f"""[out:json][timeout:15];
 (
   nwr(around:{radius_m},{lat:.6f},{lon:.6f})["tourism"~"^(attraction|viewpoint|museum|gallery|artwork|zoo|aquarium|theme_park|alpine_hut|wilderness_hut|picnic_site)$"]["name"];
@@ -91,9 +110,9 @@ def _build_overpass_query(lat: float, lon: float, radius_m: int) -> str:
   nwr(around:{radius_m},{lat:.6f},{lon:.6f})["amenity"~"^(place_of_worship|monastery|fountain|arts_centre)$"]["name"];
   nwr(around:{radius_m},{lat:.6f},{lon:.6f})["leisure"~"^(nature_reserve|park|garden)$"]["name"];
   nwr(around:{radius_m},{lat:.6f},{lon:.6f})["man_made"~"^(lighthouse|observatory|tower|windmill|watermill)$"]["name"];
-  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["heritage"]["name"];
+  nwr(around:{radius_m},{lat:.6f},{lon:.6f})["heritage"]["name"];{extra}
 );
-out center 300;"""
+out center 350;"""
 
 
 def _wikipedia_tag_to_url(wp_tag: str | None) -> tuple[str | None, str | None]:
@@ -109,14 +128,100 @@ def _wikipedia_tag_to_url(wp_tag: str | None) -> tuple[str | None, str | None]:
     return None, wp_tag
 
 
-def _osm_uri_to_id_and_url(osm_uri: str) -> tuple[str, str]:
-    """Extract 'node/123' and 'https://www.openstreetmap.org/node/123' from a QLever URI."""
-    cleaned = osm_uri.strip()
-    parts = cleaned.rstrip("/").split("/")
-    if len(parts) >= 2:
+def _build_qlever_utility_query(
+    lat: float,
+    lon: float,
+    radius_km: float,
+    *,
+    include_shelters: bool,
+    include_water: bool,
+    include_bike_repair: bool,
+    limit: int = 200,
+) -> str:
+    """Build a QLever query for optional shelter, drinking water, and bike repair POIs."""
+    poly_wkt = _bbox_wkt(lat, lon, radius_km)
+    unions: list[str] = []
+    if include_shelters:
+        unions.append(
+            '{ ?osm osmkey:amenity "shelter" }'
+            ' UNION { ?osm osmkey:tourism ?tourism . VALUES ?tourism { "wilderness_hut" "camp_site" } }'
+        )
+    if include_water:
+        unions.append(
+            '{ ?osm osmkey:amenity "drinking_water" }'
+            ' UNION { ?osm osmkey:man_made "water_tap" }'
+            ' UNION { ?osm osmkey:natural "spring" . ?osm osmkey:drinking_water "yes" }'
+        )
+    if include_bike_repair:
+        unions.append(
+            '{ ?osm osmkey:amenity "bicycle_repair_station" }'
+            ' UNION { ?osm osmkey:shop "bicycle" }'
+        )
+    union_block = " UNION ".join(unions)
+    return f"""PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+
+SELECT ?osm ?name ?tourism ?amenity ?shelter_type ?man_made ?shop ?natural ?drinking_water ?backcountry ?fee ?capacity ?fireplace ?ele ?geom WHERE {{
+  ?osm geo:hasGeometry/geo:asWKT ?geom .
+  FILTER(geof:sfIntersects(?geom, "{poly_wkt}"^^geo:wktLiteral))
+  {union_block}
+  OPTIONAL {{ ?osm osmkey:name ?name }}
+  OPTIONAL {{ ?osm osmkey:shelter_type ?shelter_type }}
+  OPTIONAL {{ ?osm osmkey:drinking_water ?drinking_water }}
+  OPTIONAL {{ ?osm osmkey:backcountry ?backcountry }}
+  OPTIONAL {{ ?osm osmkey:fee ?fee }}
+  OPTIONAL {{ ?osm osmkey:capacity ?capacity }}
+  OPTIONAL {{ ?osm osmkey:fireplace ?fireplace }}
+  OPTIONAL {{ ?osm osmkey:ele ?ele }}
+}}
+LIMIT {limit}"""
+
+
+def _fallback_utility_name(subcat: str, tags: dict[str, str]) -> str:
+    """Generate a clear display name when an OSM shelter/water/repair node is unnamed."""
+    if subcat == "shelter_cabin":
+        if tags.get("tourism") == "wilderness_hut":
+            return "Wilderness Cabin"
+        st = (tags.get("shelter_type") or "").replace("_", " ").strip().title()
+        return f"{st} (Shelter)" if st else "Backcountry Shelter"
+    if subcat == "camp_site":
+        return "Free / Backcountry Camp"
+    if subcat == "drinking_water":
+        return "Natural Spring (Potable)" if tags.get("natural") == "spring" else "Drinking Water"
+    if subcat == "bike_repair":
+        return "Public Bike Repair Station" if tags.get("amenity") == "bicycle_repair_station" else "Bicycle Shop"
+    return "Traveler Utility"
+
+
+def _format_utility_description(tags: dict[str, str]) -> str:
+    """Summarize mapped OSM shelter/water/bike metadata concisely."""
+    parts: list[str] = []
+    if tags.get("shelter_type"):
+        parts.append(f"Type: {tags['shelter_type'].replace('_', ' ')}")
+    if tags.get("capacity"):
+        parts.append(f"Capacity: {tags['capacity']}")
+    if tags.get("fireplace"):
+        parts.append(f"Fireplace: {tags['fireplace']}")
+    if tags.get("fee"):
+        parts.append(f"Fee: {tags['fee']}")
+    if tags.get("backcountry") == "yes":
+        parts.append("Backcountry")
+    if tags.get("drinking_water"):
+        parts.append(f"Drinking water: {tags['drinking_water']}")
+    return " · ".join(parts)
+
+
+def _osm_uri_to_id_and_url(osm_uri: str, lat: float | None = None, lon: float | None = None) -> tuple[str, str | None]:
+    """Extract 'node/123' and OSM URL from a QLever URI, avoiding empty-ID collisions."""
+    cleaned = osm_uri.strip().rstrip("/")
+    parts = cleaned.split("/")
+    if len(parts) >= 2 and parts[-1].isdigit():
         short_id = f"{parts[-2]}/{parts[-1]}"
         return short_id, f"https://www.openstreetmap.org/{short_id}"
-    return cleaned, cleaned
+    if lat is not None and lon is not None:
+        return f"pt/{lat:.6f},{lon:.6f}", None
+    return cleaned, None
 
 
 class OpenStreetMapProvider(BaseProvider):
@@ -136,10 +241,23 @@ class OpenStreetMapProvider(BaseProvider):
         t0 = time.perf_counter()
         headers = {"User-Agent": settings.user_agent}
 
+        include_shelters = bool(options.get("include_shelters", False))
+        include_water = bool(options.get("include_water", False))
+        include_bike_repair = bool(options.get("include_bike_repair", False))
+        has_utilities = include_shelters or include_water or include_bike_repair
+
         # Use configured private/custom Overpass endpoints first if provided
         if settings.overpass_endpoints:
             places, err = await self._try_overpass_endpoints(
-                client, settings.overpass_endpoints, lat, lon, radius_km, headers
+                client,
+                settings.overpass_endpoints,
+                lat,
+                lon,
+                radius_km,
+                headers,
+                include_shelters=include_shelters,
+                include_water=include_water,
+                include_bike_repair=include_bike_repair,
             )
             if places is not None:
                 return ProviderResult(
@@ -157,6 +275,21 @@ class OpenStreetMapProvider(BaseProvider):
         # Primary production-friendly global OSM endpoint: QLever OSM Planet
         try:
             places = await self._fetch_qlever(client, lat, lon, radius_km, headers)
+            if has_utilities:
+                util_places = await self._fetch_qlever_utilities(
+                    client,
+                    lat,
+                    lon,
+                    radius_km,
+                    headers,
+                    include_shelters=include_shelters,
+                    include_water=include_water,
+                    include_bike_repair=include_bike_repair,
+                )
+                seen_ids = {p.source_id for p in places}
+                for u in util_places:
+                    if u.source_id not in seen_ids:
+                        places.append(u)
             return ProviderResult(
                 places=places,
                 status=SourceStatus(
@@ -171,7 +304,15 @@ class OpenStreetMapProvider(BaseProvider):
         except Exception as qlever_exc:
             # Last-resort fallback to public Overpass mirrors if QLever fails
             places, ov_err = await self._try_overpass_endpoints(
-                client, DEFAULT_OVERPASS_FALLBACKS, lat, lon, radius_km, headers
+                client,
+                DEFAULT_OVERPASS_FALLBACKS,
+                lat,
+                lon,
+                radius_km,
+                headers,
+                include_shelters=include_shelters,
+                include_water=include_water,
+                include_bike_repair=include_bike_repair,
             )
             if places is not None:
                 return ProviderResult(
@@ -220,20 +361,20 @@ class OpenStreetMapProvider(BaseProvider):
         places: list[RawPlace] = []
 
         for row in bindings:
-            osm_uri = row.get("osm", {}).get("value", "")
-            short_id, osm_url = _osm_uri_to_id_and_url(osm_uri)
-            if not short_id or short_id in seen_osm_ids:
-                continue
-
-            name = row.get("name", {}).get("value", "").strip()
-            if not name:
-                continue
-
             coords = parse_wkt_point(row.get("geom", {}).get("value", ""))
             if not coords:
                 continue
             p_lat, p_lon = coords
             if haversine_km(lat, lon, p_lat, p_lon) > radius_km + 0.5:
+                continue
+
+            osm_uri = row.get("osm", {}).get("value", "")
+            short_id, osm_url = _osm_uri_to_id_and_url(osm_uri, p_lat, p_lon)
+            if not short_id or short_id in seen_osm_ids:
+                continue
+
+            name = row.get("name", {}).get("value", "").strip()
+            if not name:
                 continue
 
             tags: dict[str, str] = {}
@@ -289,6 +430,102 @@ class OpenStreetMapProvider(BaseProvider):
             )
         return places
 
+    async def _fetch_qlever_utilities(
+        self,
+        client: httpx.AsyncClient,
+        lat: float,
+        lon: float,
+        radius_km: float,
+        headers: dict[str, str],
+        *,
+        include_shelters: bool,
+        include_water: bool,
+        include_bike_repair: bool,
+    ) -> list[RawPlace]:
+        query = _build_qlever_utility_query(
+            lat,
+            lon,
+            radius_km,
+            include_shelters=include_shelters,
+            include_water=include_water,
+            include_bike_repair=include_bike_repair,
+        )
+        payload = await get_json_with_retry(
+            client,
+            settings.qlever_osm_url,
+            data={"query": query},
+            headers={**headers, "Accept": "application/sparql-results+json"},
+            method="POST",
+            timeout=12.0,
+            retries=1,
+        )
+        bindings = payload.get("results", {}).get("bindings", [])
+        seen_ids: set[str] = set()
+        places: list[RawPlace] = []
+
+        for row in bindings:
+            coords = parse_wkt_point(row.get("geom", {}).get("value", ""))
+            if not coords:
+                continue
+            p_lat, p_lon = coords
+            if haversine_km(lat, lon, p_lat, p_lon) > radius_km + 0.5:
+                continue
+
+            osm_uri = row.get("osm", {}).get("value", "")
+            short_id, osm_url = _osm_uri_to_id_and_url(osm_uri, p_lat, p_lon)
+            if not short_id or short_id in seen_ids:
+                continue
+
+            tags: dict[str, str] = {}
+            for key in (
+                "tourism",
+                "amenity",
+                "shelter_type",
+                "man_made",
+                "shop",
+                "natural",
+                "drinking_water",
+                "backcountry",
+                "fee",
+                "capacity",
+                "fireplace",
+            ):
+                if key in row:
+                    tags[key] = row[key]["value"]
+
+            subcat = classify_osm_tags(
+                tags,
+                include_shelters=include_shelters,
+                include_water=include_water,
+                include_bike_repair=include_bike_repair,
+            )
+            if not subcat:
+                continue
+
+            seen_ids.add(short_id)
+            main_cat, _ = subcategory_info(subcat)
+            raw_name = row.get("name", {}).get("value", "").strip()
+            name = raw_name or _fallback_utility_name(subcat, tags)
+            desc = _format_utility_description(tags)
+
+            places.append(
+                RawPlace(
+                    source="osm",
+                    source_id=short_id,
+                    name=name,
+                    lat=p_lat,
+                    lon=p_lon,
+                    category=main_cat,
+                    subcategory=subcat,
+                    description=desc,
+                    short_description=desc,
+                    source_url=osm_url,
+                    elevation_m=safe_float(row.get("ele", {}).get("value")),
+                    tags=tags,
+                )
+            )
+        return places
+
     async def _try_overpass_endpoints(
         self,
         client: httpx.AsyncClient,
@@ -297,9 +534,20 @@ class OpenStreetMapProvider(BaseProvider):
         lon: float,
         radius_km: float,
         headers: dict[str, str],
+        *,
+        include_shelters: bool = False,
+        include_water: bool = False,
+        include_bike_repair: bool = False,
     ) -> tuple[list[RawPlace] | None, str]:
         radius_m = int(min(50000, max(500, radius_km * 1000)))
-        query = _build_overpass_query(lat, lon, radius_m)
+        query = _build_overpass_query(
+            lat,
+            lon,
+            radius_m,
+            include_shelters=include_shelters,
+            include_water=include_water,
+            include_bike_repair=include_bike_repair,
+        )
         last_err = "no endpoints"
         for ep in endpoints:
             try:
@@ -312,26 +560,48 @@ class OpenStreetMapProvider(BaseProvider):
                     timeout=14.0,
                     retries=0,
                 )
-                return self._parse_overpass_elements(payload), ""
+                return (
+                    self._parse_overpass_elements(
+                        payload,
+                        include_shelters=include_shelters,
+                        include_water=include_water,
+                        include_bike_repair=include_bike_repair,
+                    ),
+                    "",
+                )
             except Exception as exc:
                 last_err = str(exc) or type(exc).__name__
         return None, last_err
 
     @staticmethod
-    def _parse_overpass_elements(payload: dict[str, Any]) -> list[RawPlace]:
+    def _parse_overpass_elements(
+        payload: dict[str, Any],
+        *,
+        include_shelters: bool = False,
+        include_water: bool = False,
+        include_bike_repair: bool = False,
+    ) -> list[RawPlace]:
         places: list[RawPlace] = []
         for elem in payload.get("elements", []):
             tags = elem.get("tags") or {}
-            name = (tags.get("name") or "").strip()
-            if not name:
-                continue
             p_lat = elem.get("lat") or (elem.get("center") or {}).get("lat")
             p_lon = elem.get("lon") or (elem.get("center") or {}).get("lon")
             if p_lat is None or p_lon is None:
                 continue
-            subcat = classify_osm_tags(tags)
+            subcat = classify_osm_tags(
+                tags,
+                include_shelters=include_shelters,
+                include_water=include_water,
+                include_bike_repair=include_bike_repair,
+            )
             if not subcat:
                 continue
+            name = (tags.get("name") or "").strip()
+            if not name:
+                if subcat in {"shelter_cabin", "camp_site", "drinking_water", "bike_repair"}:
+                    name = _fallback_utility_name(subcat, tags)
+                else:
+                    continue
             main_cat, _ = subcategory_info(subcat)
             elem_type = elem.get("type", "node")
             elem_id = elem.get("id")
@@ -346,7 +616,7 @@ class OpenStreetMapProvider(BaseProvider):
                     lon=float(p_lon),
                     category=main_cat,
                     subcategory=subcat,
-                    description=tags.get("description", ""),
+                    description=tags.get("description") or _format_utility_description(tags),
                     wikidata_id=extract_qid(tags.get("wikidata")),
                     wikipedia_url=wp_url,
                     wikipedia_title=wp_title,

@@ -54,6 +54,19 @@ def test_osm_classification_and_noise_rejection():
     assert classify_osm_tags({"highway": "bus_stop"}) is None
     assert classify_osm_tags({"historic": "milestone"}) is None
 
+    # Optional utility layers only classify when explicitly enabled
+    assert classify_osm_tags({"amenity": "shelter", "shelter_type": "basic_hut"}) is None
+    assert (
+        classify_osm_tags(
+            {"amenity": "shelter", "shelter_type": "basic_hut"},
+            include_shelters=True,
+        )
+        == "shelter_cabin"
+    )
+    assert classify_osm_tags({"amenity": "shelter", "shelter_type": "public_transport"}, include_shelters=True) is None
+    assert classify_osm_tags({"amenity": "drinking_water"}, include_water=True) == "drinking_water"
+    assert classify_osm_tags({"amenity": "bicycle_repair_station"}, include_bike_repair=True) == "bike_repair"
+
 
 def test_wikidata_and_text_classification():
     assert classify_wikidata_qids(["Q23413"]) == "castle_fortification"

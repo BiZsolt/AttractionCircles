@@ -46,6 +46,11 @@ SUBCATEGORY_META: dict[str, tuple[MainCategory, str]] = {
     "climbing_area": (MainCategory.RECREATION, "Climbing Area"),
     "picnic_location": (MainCategory.RECREATION, "Scenic Picnic Spot"),
     "nature_trail": (MainCategory.RECREATION, "Nature Trail"),
+    # Traveler Utilities (optional layers)
+    "shelter_cabin": (MainCategory.UTILITIES, "Shelter & Remote Cabin"),
+    "camp_site": (MainCategory.UTILITIES, "Free / Backcountry Camp"),
+    "drinking_water": (MainCategory.UTILITIES, "Drinking Water"),
+    "bike_repair": (MainCategory.UTILITIES, "Bike Repair & Shop"),
 }
 
 # Noise OSM tags that must never be promoted as tourist sights
@@ -363,8 +368,43 @@ def subcategory_info(subcategory: str) -> tuple[MainCategory, str]:
     )
 
 
-def classify_osm_tags(tags: dict[str, str]) -> str | None:
+def classify_osm_tags(
+    tags: dict[str, str],
+    *,
+    include_shelters: bool = False,
+    include_water: bool = False,
+    include_bike_repair: bool = False,
+) -> str | None:
     """Classify an OSM feature into a subcategory, or return None if noisy/uninteresting."""
+    # Optional traveler utility layers (evaluated before noise filter when explicitly enabled)
+    if include_shelters:
+        shelter_type = (tags.get("shelter_type") or "").lower()
+        if tags.get("tourism") == "wilderness_hut":
+            return "shelter_cabin"
+        if tags.get("amenity") == "shelter" and shelter_type not in {
+            "public_transport",
+            "bus_stop",
+            "bicycle_parking",
+            "shopping_trolley",
+        }:
+            return "shelter_cabin"
+        if tags.get("tourism") == "camp_site" and (
+            tags.get("backcountry") == "yes"
+            or tags.get("fee") == "no"
+            or shelter_type in {"basic_hut", "lean_to"}
+        ):
+            return "camp_site"
+
+    if include_water:
+        if tags.get("amenity") == "drinking_water" or tags.get("man_made") == "water_tap":
+            return "drinking_water"
+        if tags.get("natural") == "spring" and tags.get("drinking_water") == "yes":
+            return "drinking_water"
+
+    if include_bike_repair:
+        if tags.get("amenity") == "bicycle_repair_station" or tags.get("shop") == "bicycle":
+            return "bike_repair"
+
     for key, blocked_values in NOISE_OSM_VALUES.items():
         val = tags.get(key)
         if val and val in blocked_values:

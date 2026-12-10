@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Attraction Circle — Spontaneous Map Discovery</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v=7" />
-  <link rel="icon" href="/static/favicon.ico?v=7" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=7" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v=12" />
+  <link rel="icon" href="/static/favicon.ico?v=12" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=12" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -25,7 +25,7 @@
     href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=14" />
 </head>
 <body>
   <div id="app">
@@ -38,7 +38,7 @@
         <span class="brand-dot" aria-hidden="true"></span>
         <div class="brand-text">
           <h1>Attraction Circle</h1>
-          <p class="brand-sub">Click anywhere on Earth to discover sights</p>
+          <p class="brand-sub" id="brand-sub">Click anywhere on Earth to discover sights</p>
         </div>
         <button
           type="button"
@@ -51,7 +51,7 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M4 7h16M4 12h16M4 17h16"></path>
           </svg>
-          <span>Controls</span>
+          <span data-i18n="controls">Controls</span>
         </button>
       </div>
 
@@ -73,49 +73,48 @@
         </form>
 
         <div class="hud-frame radius-control" role="group" aria-label="Search radius">
-          <span class="control-label">RADIUS</span>
+          <span class="control-label" data-i18n="radiusLabel">RADIUS</span>
           <div class="radius-pills" id="radius-pills">
-            <button type="button" class="radius-btn" data-radius="1">1 km</button>
-            <button type="button" class="radius-btn" data-radius="5">5 km</button>
-            <button type="button" class="radius-btn active" data-radius="10">10 km</button>
-            <button type="button" class="radius-btn" data-radius="20">20 km</button>
-            <button type="button" class="radius-btn" data-radius="50">50 km</button>
+            <button type="button" class="radius-btn" data-idx="0">1 km</button>
+            <button type="button" class="radius-btn" data-idx="1">5 km</button>
+            <button type="button" class="radius-btn active" data-idx="2">10 km</button>
+            <button type="button" class="radius-btn" data-idx="3">20 km</button>
+            <button type="button" class="radius-btn" data-idx="4">50 km</button>
           </div>
         </div>
 
         <div class="action-pills">
-          <button type="button" class="hud-btn" id="btn-locate" title="Use my current location">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" class="hud-btn" id="btn-locate">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
               <circle cx="12" cy="12" r="7" stroke-opacity="0.5"></circle>
             </svg>
-            <span>Near Me</span>
+            <span data-i18n="nearMe">Near Me</span>
           </button>
+
+          <button type="button" class="hud-btn" id="btn-gpx-route">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="6" cy="18" r="2.5"></circle>
+              <circle cx="18" cy="6" r="2.5"></circle>
+              <path d="M8.5 16.5C12 14 11 10 15.5 7.5"></path>
+            </svg>
+            <span data-i18n="gpxRoute">GPX Route</span>
+          </button>
+          <input type="file" id="gpx-file-input" accept=".gpx,application/gpx+xml" class="hidden" />
 
           <button
             type="button"
-            class="hud-btn toggle-module"
-            id="btn-bio-toggle"
-            role="switch"
-            aria-checked="false"
-            title="Toggle iNaturalist biodiversity hotspots"
+            class="hud-btn"
+            id="btn-settings"
+            aria-expanded="false"
+            aria-controls="settings-panel"
           >
-            <span class="toggle-track" aria-hidden="true">
-              <span class="toggle-state on">ON</span>
-              <span class="toggle-knob"></span>
-              <span class="toggle-state off">OFF</span>
-            </span>
-            <span class="toggle-label">Biodiversity</span>
-          </button>
-
-          <button type="button" class="hud-btn" id="btn-sources" title="Data sources &amp; API settings">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-              <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
-              <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
-              <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"></path>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.02 1.44 1.1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
-            <span>Sources</span>
+            <span data-i18n="settings">Settings</span>
           </button>
 
           <a
@@ -124,11 +123,11 @@
             title="Contact: solartrails@gmail.com"
             aria-label="Contact solartrails@gmail.com"
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="5" width="18" height="14" rx="2"></rect>
               <path d="M3 7l9 6 9-6"></path>
             </svg>
-            <span>Contact</span>
+            <span data-i18n="contact">Contact</span>
           </a>
 
           <a
@@ -136,20 +135,60 @@
             href="https://ko-fi.com/solartrails"
             target="_blank"
             rel="noopener noreferrer"
+            id="btn-kofi-top"
             title="Buy me a coffee to support future development"
-            aria-label="Buy me a coffee to support future development"
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 8h1a4 4 0 0 1 0 8h-1"></path>
               <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path>
               <line x1="6" y1="2" x2="6" y2="5"></line>
               <line x1="10" y1="2" x2="10" y2="5"></line>
               <line x1="14" y1="2" x2="14" y2="5"></line>
             </svg>
-            <span>Buy me a coffee</span>
+            <span data-i18n="buyCoffeeShort">Buy me a coffee</span>
           </a>
         </div>
       </div>
+
+      <!-- Collapsible Settings Panel -->
+      <section class="hud-frame settings-panel hidden" id="settings-panel" aria-label="Settings">
+        <div class="settings-header">
+          <div>
+            <span class="eyebrow" data-i18n="settingsEyebrow">PREFERENCES</span>
+            <h3 data-i18n="settingsTitle">Settings</h3>
+          </div>
+          <button type="button" class="modal-close" id="btn-close-settings" aria-label="Close settings">&times;</button>
+        </div>
+
+        <div class="settings-grid">
+          <div class="setting-field">
+            <label data-i18n="unitsLabel">UNITS</label>
+            <div class="segmented-control" role="group" aria-label="Units">
+              <button type="button" class="seg-btn active" id="unit-metric" data-unit="metric" data-i18n="metric">Metric (km / m)</button>
+              <button type="button" class="seg-btn" id="unit-imperial" data-unit="imperial" data-i18n="imperial">Imperial (mi / ft)</button>
+            </div>
+          </div>
+
+          <div class="setting-field">
+            <label for="lang-select" data-i18n="languageLabel">LANGUAGE</label>
+            <select id="lang-select" class="hud-select">
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="hu">Magyar</option>
+              <option value="ro">Română</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="button" class="hud-btn settings-sources-btn" id="btn-sources">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
+            <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
+            <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"></path>
+          </svg>
+          <span data-i18n="sourcesTelemetryBtn">Data Sources &amp; API Key</span>
+        </button>
+      </section>
     </header>
 
     <!-- Left Discovery Sidebar (Desktop) / Collapsible Bottom Sheet (Mobile) -->
@@ -157,9 +196,9 @@
       <div class="sidebar-header">
         <div class="sidebar-title-row">
           <div>
-            <span class="eyebrow">SCAN RESULTS</span>
-            <h2 id="results-heading">Discovered Places</h2>
-            <p class="results-meta" id="results-meta">Click on the map to explore</p>
+            <span class="eyebrow" data-i18n="scanResults">SCAN RESULTS</span>
+            <h2 id="results-heading" data-i18n="discoveredPlaces">Discovered Places</h2>
+            <p class="results-meta" id="results-meta" data-i18n="clickToExplore">Click on the map to explore</p>
           </div>
           <button type="button" class="collapse-btn" id="btn-toggle-sidebar" title="Collapse results drawer" aria-label="Collapse results drawer">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
@@ -168,31 +207,58 @@
           </button>
         </div>
 
-        <!-- Category Filter Chips -->
-        <div class="category-filters" id="category-filters">
-          <button type="button" class="cat-chip active" data-cat="all">All <span class="cnt" id="cnt-all">0</span></button>
-          <button type="button" class="cat-chip cat-nature" data-cat="nature">Nature <span class="cnt" id="cnt-nature">0</span></button>
-          <button type="button" class="cat-chip cat-history" data-cat="history">History <span class="cnt" id="cnt-history">0</span></button>
-          <button type="button" class="cat-chip cat-architecture_culture" data-cat="architecture_culture">Culture <span class="cnt" id="cnt-architecture_culture">0</span></button>
-          <button type="button" class="cat-chip cat-recreation" data-cat="recreation">Recreation <span class="cnt" id="cnt-recreation">0</span></button>
+        <!-- GPX Route Section Selector (shown when a GPX route is loaded) -->
+        <div class="gpx-sections-bar hidden" id="gpx-sections-bar">
+          <div class="gpx-bar-top">
+            <span class="gpx-route-name" id="gpx-route-name">GPX Route</span>
+            <button type="button" class="gpx-clear-btn" id="btn-clear-gpx" data-i18n="clearRoute">Clear Route</button>
+          </div>
+          <div class="gpx-section-pills" id="gpx-section-pills"></div>
+          <p class="gpx-hint" data-i18n="gpxHint">Click any section on the map or below to scan POIs along that corridor.</p>
         </div>
 
-        <!-- Sort & Sub-filters -->
+        <!-- Unified POI Type Tree Dropdown -->
+        <div class="poi-tree-wrap" id="poi-tree-wrap">
+          <button
+            type="button"
+            class="poi-tree-trigger"
+            id="btn-poi-tree"
+            aria-expanded="false"
+            aria-controls="poi-tree-dropdown"
+          >
+            <span class="poi-tree-trigger-label">
+              <strong data-i18n="poiTypesLabel">POI Types</strong>
+              <span class="poi-tree-summary" id="poi-tree-summary">All Sights</span>
+            </span>
+            <svg class="poi-tree-caret" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 9l6 6 6-6"></path>
+            </svg>
+          </button>
+
+          <div class="hud-frame poi-tree-dropdown hidden" id="poi-tree-dropdown">
+            <div class="tree-toolbar">
+              <button type="button" class="tree-preset-btn" id="btn-tree-sights" data-i18n="poiAllSights">Sightseeing</button>
+              <button type="button" class="tree-preset-btn" id="btn-tree-all" data-i18n="poiSelectAll">All</button>
+              <button type="button" class="tree-preset-btn clear" id="btn-tree-clear" data-i18n="poiClear">Clear</button>
+            </div>
+            <div class="tree-list" id="poi-tree-list"></div>
+          </div>
+        </div>
+
+        <!-- Sort & Top Filter -->
         <div class="sub-controls">
-          <select id="subcategory-filter" aria-label="Filter by subcategory">
-            <option value="all">All types</option>
-          </select>
           <select id="sort-select" aria-label="Sort attractions">
-            <option value="score">Top Rated</option>
-            <option value="distance">Nearest</option>
+            <option value="score" data-i18n="sortTop">Top Rated</option>
+            <option value="distance" data-i18n="sortNearest">Nearest</option>
           </select>
-          <button type="button" class="mini-toggle" id="btn-unesco-only" title="Highlight top &amp; UNESCO sites">Top</button>
+          <button type="button" class="mini-toggle" id="btn-unesco-only" data-i18n="topToggle">Top</button>
         </div>
       </div>
 
       <div class="loading-bar hidden" id="loading-bar">
         <div class="spinner"></div>
-        <span>Scanning OpenStreetMap, Wikidata, Wikipedia &amp; UNESCO…</span>
+        <span id="loading-text" data-i18n="scanningMsg">Scanning OpenStreetMap, Wikidata, Wikipedia &amp; UNESCO…</span>
+        <button type="button" class="cancel-scan-btn hidden" id="btn-cancel-scan" data-i18n="cancel">Cancel</button>
       </div>
 
       <div class="results-list" id="results-list"></div>
@@ -213,7 +279,7 @@
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M15 18l-6-6 6-6"></path>
           </svg>
-          <span>Back to places</span>
+          <span data-i18n="backToPlaces">Back to places</span>
         </button>
         <button type="button" class="detail-close" id="btn-close-detail" aria-label="Close details">&times;</button>
       </div>
@@ -226,20 +292,20 @@
         <div class="modal-header">
           <div>
             <span class="eyebrow">SYSTEM TELEMETRY</span>
-            <h3 id="sources-modal-title">Data Sources &amp; Open Licenses</h3>
+            <h3 id="sources-modal-title" data-i18n="sourcesTitle">Data Sources &amp; Open Licenses</h3>
           </div>
           <button type="button" class="modal-close" id="btn-close-sources" aria-label="Close modal">&times;</button>
         </div>
         <div class="modal-body">
-          <p class="modal-intro">
+          <p class="modal-intro" data-i18n="sourcesIntro">
             Attraction Circle combines multiple open geospatial and cultural databases, deduplicates by Wikidata ID and proximity, and filters out everyday map clutter.
           </p>
           <div id="sources-status-list" class="sources-status-list"></div>
 
           <div class="kofi-support-card">
             <div class="kofi-support-text">
-              <strong>Support Attraction Circle</strong>
-              <p>Enjoying spontaneous travel discoveries? Help cover hosting and future updates.</p>
+              <strong data-i18n="supportTitle">Support Attraction Circle</strong>
+              <p data-i18n="supportCopy">Enjoying spontaneous travel discoveries? Help cover hosting and future updates.</p>
             </div>
             <a
               class="hud-btn kofi-btn"
@@ -254,17 +320,17 @@
                 <line x1="10" y1="2" x2="10" y2="5"></line>
                 <line x1="14" y1="2" x2="14" y2="5"></line>
               </svg>
-              <span>Buy me a coffee to support future development</span>
+              <span data-i18n="buyCoffeeFull">Buy me a coffee to support future development</span>
             </a>
           </div>
 
           <div class="otm-config">
-            <label for="otm-key-input">OPTIONAL OPENTRIPMAP API KEY</label>
+            <label for="otm-key-input" data-i18n="otmLabel">OPTIONAL OPENTRIPMAP API KEY</label>
             <div class="otm-row">
               <input type="password" id="otm-key-input" placeholder="Paste OpenTripMap API key (stored in browser)" />
-              <button type="button" class="btn-primary" id="btn-save-otm">Save</button>
+              <button type="button" class="btn-primary" id="btn-save-otm" data-i18n="save">Save</button>
             </div>
-            <p class="otm-hint">Free non-commercial keys are available at opentripmap.org (5,000 req/day). Leave blank to use OSM, Wikidata, Wikipedia, Commons &amp; UNESCO.</p>
+            <p class="otm-hint" data-i18n="otmHint">Free non-commercial keys are available at opentripmap.org (5,000 req/day). Leave blank to use OSM, Wikidata, Wikipedia, Commons &amp; UNESCO.</p>
           </div>
 
           <div class="license-footer">
@@ -279,6 +345,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
-  <script type="module" src="/static/js/app.js?v=8"></script>
+  <script type="module" src="/static/js/app.js?v=14"></script>
 </body>
 </html>

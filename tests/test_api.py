@@ -35,6 +35,7 @@ def test_health_and_categories():
         "history",
         "architecture_culture",
         "recreation",
+        "utilities",
     }
     assert any(s["key"] == "waterfall" for s in data["nature"]["subcategories"])
 
@@ -86,7 +87,9 @@ def test_discover_pipeline_mocked(monkeypatch, tmp_path):
     monkeypatch.setattr(discovery_service.wikidata, "fetch_entities_batch", fake_batch)
 
     client = TestClient(app)
-    res = client.get("/api/discover?lat=47.4979&lon=19.0402&radius_km=10&bypass_cache=true")
+    res = client.get(
+        "/api/discover?lat=47.4979&lon=19.0402&radius_km=10&include_shelters=true&include_water=true&include_bike_repair=true&bypass_cache=true"
+    )
     assert res.status_code == 200
     body = res.json()
     assert body["total_count"] == 1

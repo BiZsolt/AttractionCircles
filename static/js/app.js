@@ -1,22 +1,75 @@
-/** Main application state, API calls, filtering, and event wiring. */
+/** Main application state, API calls, GPX corridor scanning, unified POI tree, i18n, and event wiring. */
 
-import { createMapController, escapeHtml } from "./map.js?v=8";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=8";
+import {
+  distanceToPolylineKm,
+  parseGpxText,
+  sampleCirclesAlongSection,
+  splitTrackIntoSections,
+} from "./gpx.js?v=14";
+import {
+  RADIUS_PRESETS,
+  countryCodeToLang,
+  detectInitialLanguage,
+  formatDistance,
+  t,
+} from "./i18n.js?v=14";
+import { createMapController, escapeHtml } from "./map.js?v=14";
+import {
+  getAllPoiTypesSet,
+  getBackendFlagsFromSelection,
+  getDefaultSightseeingSet,
+  getTreeSummaryText,
+  renderPoiTree,
+} from "./poiTree.js?v=14";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=14";
+
+function loadInitialPoiSelection() {
+  try {
+    const raw = localStorage.getItem("ac_poi_types");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const all = getAllPoiTypesSet();
+        return new Set(parsed.filter((k) => all.has(k)));
+      }
+    }
+  } catch {
+    // fall back to default sightseeing set
+  }
+  return getDefaultSightseeingSet();
+}
 
 const state = {
   lat: null,
   lon: null,
+  radiusIdx: 2,
   radiusKm: 10,
-  includeBiodiversity: false,
-  activeCategory: "all",
-  activeSubcategory: "all",
+  units: localStorage.getItem("ac_units") === "imperial" ? "imperial" : "metric",
+  lang: detectInitialLanguage(),
+  selectedPoiTypes: loadInitialPoiSelection(),
+  expandedBranches: new Set(["extras"]),
+  backendFlags: {
+    includeShelters: false,
+    includeWater: false,
+    includeBikeRepair: false,
+    includeBiodiversity: false,
+  },
   sortBy: "score",
   topOnly: false,
   attractions: [],
   sources: [],
   selectedId: null,
   abortCtrl: null,
+  refetchTimer: null,
+  // GPX Route mode state
+  gpxTrack: null,
+  gpxSections: [],
+  activeSectionIdx: 0,
+  gpxCancelled: false,
 };
+
+state.radiusKm = RADIUS_PRESETS[state.units][state.radiusIdx].km;
+state.backendFlags = getBackendFlagsFromSelection(state.selectedPoiTypes);
 
 const el = {
   hudCollapsible: document.getElementById("hud-collapsible"),
@@ -26,23 +79,43 @@ const el = {
   gotoInput: document.getElementById("goto-input"),
   gotoSubmit: document.getElementById("goto-submit"),
   gotoDropdown: document.getElementById("goto-dropdown"),
+  btnLocate: document.getElementById("btn-locate"),
+  btnGpxRoute: document.getElementById("btn-gpx-route"),
+  gpxFileInput: document.getElementById("gpx-file-input"),
+  btnSettings: document.getElementById("btn-settings"),
+  settingsPanel: document.getElementById("settings-panel"),
+  btnCloseSettings: document.getElementById("btn-close-settings"),
+  unitMetric: document.getElementById("unit-metric"),
+  unitImperial: document.getElementById("unit-imperial"),
+  langSelect: document.getElementById("lang-select"),
+  btnSources: document.getElementById("btn-sources"),
+  btnKofiTop: document.getElementById("btn-kofi-top"),
   sidebar: document.getElementById("sidebar"),
   reopenBtn: document.getElementById("btn-reopen-sidebar"),
   reopenCount: document.getElementById("reopen-count"),
+  gpxSectionsBar: document.getElementById("gpx-sections-bar"),
+  gpxRouteName: document.getElementById("gpx-route-name"),
+  gpxSectionPills: document.getElementById("gpx-section-pills"),
+  btnClearGpx: document.getElementById("btn-clear-gpx"),
+  poiTreeWrap: document.getElementById("poi-tree-wrap"),
+  btnPoiTree: document.getElementById("btn-poi-tree"),
+  poiTreeSummary: document.getElementById("poi-tree-summary"),
+  poiTreeDropdown: document.getElementById("poi-tree-dropdown"),
+  poiTreeList: document.getElementById("poi-tree-list"),
+  btnTreeSights: document.getElementById("btn-tree-sights"),
+  btnTreeAll: document.getElementById("btn-tree-all"),
+  btnTreeClear: document.getElementById("btn-tree-clear"),
   loadingBar: document.getElementById("loading-bar"),
-  resultsHeading: document.getElementById("results-heading"),
+  loadingText: document.getElementById("loading-text"),
+  btnCancelScan: document.getElementById("btn-cancel-scan"),
   resultsMeta: document.getElementById("results-meta"),
   resultsList: document.getElementById("results-list"),
-  subcategoryFilter: document.getElementById("subcategory-filter"),
   sortSelect: document.getElementById("sort-select"),
   btnUnescoOnly: document.getElementById("btn-unesco-only"),
   detailPanel: document.getElementById("detail-panel"),
   detailContent: document.getElementById("detail-content"),
   btnBackDetail: document.getElementById("btn-back-detail"),
   btnCloseDetail: document.getElementById("btn-close-detail"),
-  btnLocate: document.getElementById("btn-locate"),
-  btnBioToggle: document.getElementById("btn-bio-toggle"),
-  btnSources: document.getElementById("btn-sources"),
   sourcesModal: document.getElementById("sources-modal"),
   btnCloseSources: document.getElementById("btn-close-sources"),
   sourcesStatusList: document.getElementById("sources-status-list"),
@@ -52,10 +125,12 @@ const el = {
 
 const mapCtrl = createMapController("map", (lat, lon, opts) => {
   closeMobileControls();
+  closeSettingsPanel();
+  closePoiTree();
+  clearGpxState({ keepResults: false });
   selectPoint(lat, lon, opts);
 });
 
-// Load saved optional OpenTripMap key
 el.otmKeyInput.value = localStorage.getItem("otm_api_key") || "";
 
 function isMobileViewport() {
@@ -66,6 +141,168 @@ function closeMobileControls() {
   el.hudCollapsible.classList.remove("open");
   el.btnMobileControls.classList.remove("active");
   el.btnMobileControls.setAttribute("aria-expanded", "false");
+}
+
+function closeSettingsPanel() {
+  el.settingsPanel.classList.add("hidden");
+  el.btnSettings.classList.remove("active");
+  el.btnSettings.setAttribute("aria-expanded", "false");
+}
+
+function closePoiTree() {
+  el.poiTreeDropdown.classList.add("hidden");
+  el.btnPoiTree.classList.remove("open");
+  el.btnPoiTree.setAttribute("aria-expanded", "false");
+}
+
+function syncSettingsUI() {
+  el.unitMetric.classList.toggle("active", state.units === "metric");
+  el.unitImperial.classList.toggle("active", state.units === "imperial");
+  el.langSelect.value = state.lang;
+
+  const presets = RADIUS_PRESETS[state.units];
+  state.radiusKm = presets[state.radiusIdx].km;
+  document.querySelectorAll(".radius-btn").forEach((btn) => {
+    const idx = Number(btn.dataset.idx);
+    btn.textContent = presets[idx].label;
+    btn.classList.toggle("active", idx === state.radiusIdx);
+  });
+  el.mobileRadiusTag.textContent = presets[state.radiusIdx].label;
+}
+
+function refreshPoiTreeUI() {
+  el.poiTreeSummary.textContent = getTreeSummaryText(state.selectedPoiTypes, state.lang);
+  renderPoiTree({
+    container: el.poiTreeList,
+    selectedSet: state.selectedPoiTypes,
+    expandedBranches: state.expandedBranches,
+    attractions: state.attractions,
+    lang: state.lang,
+    onToggleBranch: (branch, checked) => {
+      for (const child of branch.children) {
+        if (checked) state.selectedPoiTypes.add(child);
+        else state.selectedPoiTypes.delete(child);
+      }
+      handlePoiSelectionChanged();
+    },
+    onToggleChild: (childKey, checked) => {
+      if (checked) state.selectedPoiTypes.add(childKey);
+      else state.selectedPoiTypes.delete(childKey);
+      handlePoiSelectionChanged();
+    },
+    onToggleExpand: (branchId) => {
+      if (state.expandedBranches.has(branchId)) {
+        state.expandedBranches.delete(branchId);
+      } else {
+        state.expandedBranches.add(branchId);
+      }
+      refreshPoiTreeUI();
+    },
+  });
+}
+
+function handlePoiSelectionChanged() {
+  localStorage.setItem("ac_poi_types", JSON.stringify([...state.selectedPoiTypes]));
+  const nextFlags = getBackendFlagsFromSelection(state.selectedPoiTypes);
+  const needsRefetch =
+    (nextFlags.includeShelters && !state.backendFlags.includeShelters) ||
+    (nextFlags.includeWater && !state.backendFlags.includeWater) ||
+    (nextFlags.includeBikeRepair && !state.backendFlags.includeBikeRepair) ||
+    (nextFlags.includeBiodiversity && !state.backendFlags.includeBiodiversity) ||
+    nextFlags.includeShelters !== state.backendFlags.includeShelters ||
+    nextFlags.includeWater !== state.backendFlags.includeWater ||
+    nextFlags.includeBikeRepair !== state.backendFlags.includeBikeRepair ||
+    nextFlags.includeBiodiversity !== state.backendFlags.includeBiodiversity;
+
+  state.backendFlags = nextFlags;
+  refreshPoiTreeUI();
+  applyFiltersAndRender();
+
+  if (needsRefetch && (state.gpxTrack || (state.lat !== null && state.lon !== null))) {
+    clearTimeout(state.refetchTimer);
+    state.refetchTimer = setTimeout(() => {
+      refreshActiveQuery();
+    }, 180);
+  }
+}
+
+function applyTranslations() {
+  document.documentElement.lang = state.lang;
+  document.getElementById("brand-sub").textContent = t(state.lang, "brandSub");
+  el.gotoInput.placeholder = t(state.lang, "gotoPlaceholder");
+  el.gotoSubmit.textContent = t(state.lang, "go");
+  el.btnKofiTop.title = t(state.lang, "buyCoffeeFull");
+  el.otmKeyInput.placeholder = t(state.lang, "otmPlaceholder");
+
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    const key = node.getAttribute("data-i18n");
+    if (key) node.textContent = t(state.lang, key);
+  });
+
+  syncSettingsUI();
+  refreshPoiTreeUI();
+  if (state.gpxSections.length) {
+    renderGpxSectionPills();
+  }
+  applyFiltersAndRender();
+  if (state.selectedId) {
+    const sel = state.attractions.find((a) => a.id === state.selectedId);
+    if (sel) {
+      renderDetailPanel(el.detailPanel, el.detailContent, sel, {
+        lang: state.lang,
+        units: state.units,
+        isRouteMode: Boolean(state.gpxTrack),
+      });
+    }
+  }
+  updateStatusSummary();
+}
+
+function updateStatusSummary(cached = false) {
+  const visibleCount = getFilteredAttractions().length;
+  if (state.gpxTrack && state.gpxSections.length) {
+    const sec = state.gpxSections[state.activeSectionIdx];
+    const startTxt = formatDistance(sec.startKm, state.units);
+    const endTxt = formatDistance(sec.endKm, state.units);
+    el.resultsMeta.textContent = t(state.lang, "placesAlongSection", {
+      count: visibleCount,
+      idx: state.activeSectionIdx + 1,
+      start: startTxt,
+      end: endTxt,
+    });
+    el.reopenCount.textContent = `${visibleCount} ${t(state.lang, "placesLabel")}`;
+    return;
+  }
+  if (state.lat === null) {
+    el.resultsMeta.textContent = t(state.lang, "clickToExplore");
+    return;
+  }
+  const radLabel = RADIUS_PRESETS[state.units][state.radiusIdx].label;
+  const base = t(state.lang, "placesWithin", {
+    count: visibleCount,
+    radius: radLabel,
+  });
+  el.resultsMeta.textContent = cached ? `${base} (${t(state.lang, "cachedTag")})` : base;
+  el.reopenCount.textContent = `${visibleCount} ${t(state.lang, "placesLabel")}`;
+}
+
+function buildDiscoverParams(lat, lon, radiusKm) {
+  return new URLSearchParams({
+    lat: lat.toFixed(6),
+    lon: lon.toFixed(6),
+    radius_km: String(radiusKm),
+    include_biodiversity: String(state.backendFlags.includeBiodiversity),
+    include_shelters: String(state.backendFlags.includeShelters),
+    include_water: String(state.backendFlags.includeWater),
+    include_bike_repair: String(state.backendFlags.includeBikeRepair),
+  });
+}
+
+function getDiscoverHeaders() {
+  const headers = {};
+  const otmKey = (localStorage.getItem("otm_api_key") || "").trim();
+  if (otmKey) headers["X-OpenTripMap-Key"] = otmKey;
+  return headers;
 }
 
 function selectPoint(lat, lon, { pan = true, fitBounds = false } = {}) {
@@ -89,40 +326,25 @@ async function fetchAttractions() {
   }
   state.abortCtrl = new AbortController();
 
+  el.loadingText.textContent = t(state.lang, "scanningMsg");
+  el.btnCancelScan.classList.add("hidden");
   el.loadingBar.classList.remove("hidden");
-  el.resultsMeta.textContent = `Searching within ${state.radiusKm} km of ${state.lat.toFixed(3)}, ${state.lon.toFixed(3)}…`;
-
-  const params = new URLSearchParams({
-    lat: state.lat.toFixed(6),
-    lon: state.lon.toFixed(6),
-    radius_km: String(state.radiusKm),
-    include_biodiversity: String(state.includeBiodiversity),
-  });
-
-  const headers = {};
-  const otmKey = (localStorage.getItem("otm_api_key") || "").trim();
-  if (otmKey) {
-    headers["X-OpenTripMap-Key"] = otmKey;
-  }
 
   try {
+    const params = buildDiscoverParams(state.lat, state.lon, state.radiusKm);
     const res = await fetch(`/api/discover?${params}`, {
       signal: state.abortCtrl.signal,
-      headers,
+      headers: getDiscoverHeaders(),
     });
     if (!res.ok) throw new Error(`API error (${res.status})`);
     const data = await res.json();
 
     state.attractions = data.attractions || [];
     state.sources = data.sources || [];
-    updateCategoryCounts(data.category_counts || {}, state.attractions.length);
-    populateSubcategorySelect(state.attractions);
+    refreshPoiTreeUI();
     applyFiltersAndRender();
     renderSourcesStatus(el.sourcesStatusList, state.sources);
-
-    const cacheNote = data.cached ? " (cached)" : "";
-    el.resultsMeta.textContent = `${data.total_count} places within ${state.radiusKm} km${cacheNote}`;
-    el.reopenCount.textContent = `${data.total_count} Places`;
+    updateStatusSummary(Boolean(data.cached));
   } catch (err) {
     if (err.name === "AbortError") return;
     el.resultsMeta.textContent = `Error: ${err.message}`;
@@ -131,43 +353,154 @@ async function fetchAttractions() {
   }
 }
 
-function updateCategoryCounts(counts, total) {
-  document.getElementById("cnt-all").textContent = String(total);
-  for (const cat of ["nature", "history", "architecture_culture", "recreation"]) {
-    const node = document.getElementById(`cnt-${cat}`);
-    if (node) node.textContent = String(counts[cat] || 0);
+function refreshActiveQuery() {
+  if (state.gpxTrack) {
+    selectGpxSection(state.activeSectionIdx, { fitAll: false });
+  } else if (state.lat !== null && state.lon !== null) {
+    fetchAttractions();
   }
 }
 
-function populateSubcategorySelect(attractions) {
-  const prev = state.activeSubcategory;
-  const subMap = new Map();
-  for (const a of attractions) {
-    if (state.activeCategory === "all" || a.category === state.activeCategory) {
-      subMap.set(a.subcategory, a.subcategory_label);
+// --- GPX Route Corridor Mode ---
+
+function clearGpxState({ keepResults = false } = {}) {
+  state.gpxCancelled = true;
+  if (state.abortCtrl) state.abortCtrl.abort();
+  state.gpxTrack = null;
+  state.gpxSections = [];
+  state.activeSectionIdx = 0;
+  el.gpxSectionsBar.classList.add("hidden");
+  el.btnGpxRoute.classList.remove("active");
+  mapCtrl.clearGpxLayers();
+  if (!keepResults) {
+    state.attractions = [];
+    refreshPoiTreeUI();
+    applyFiltersAndRender();
+  }
+}
+
+function getSectionKmForRadius() {
+  return state.radiusKm < 3 ? 20 : 100;
+}
+
+function renderGpxSectionPills() {
+  el.gpxSectionPills.innerHTML = state.gpxSections
+    .map((sec, idx) => {
+      const startTxt = formatDistance(sec.startKm, state.units);
+      const endTxt = formatDistance(sec.endKm, state.units);
+      return `<button type="button" class="gpx-sec-btn${idx === state.activeSectionIdx ? " active" : ""}" data-sec="${idx}">#${idx + 1}: ${startTxt}–${endTxt}</button>`;
+    })
+    .join("");
+}
+
+function activateGpxTrack(fitAll = false) {
+  if (!state.gpxTrack) return;
+  const secKm = getSectionKmForRadius();
+  state.gpxSections = splitTrackIntoSections(state.gpxTrack.points, secKm);
+  if (state.activeSectionIdx >= state.gpxSections.length) {
+    state.activeSectionIdx = 0;
+  }
+  const totalKm = state.gpxSections.length
+    ? state.gpxSections[state.gpxSections.length - 1].endKm
+    : 0;
+  el.gpxRouteName.textContent = `${state.gpxTrack.name} (${formatDistance(totalKm, state.units)})`;
+  el.gpxSectionsBar.classList.remove("hidden");
+  el.btnGpxRoute.classList.add("active");
+  el.sidebar.classList.remove("collapsed");
+  el.reopenBtn.classList.add("hidden");
+  renderGpxSectionPills();
+  selectGpxSection(state.activeSectionIdx, { fitAll });
+}
+
+async function selectGpxSection(idx, { fitAll = false } = {}) {
+  if (!state.gpxSections.length) return;
+  state.activeSectionIdx = idx;
+  state.selectedId = null;
+  renderDetailPanel(el.detailPanel, el.detailContent, null);
+  renderGpxSectionPills();
+
+  mapCtrl.renderGpxSections(
+    state.gpxSections,
+    idx,
+    (clickedIdx) => selectGpxSection(clickedIdx),
+    { lang: state.lang, units: state.units, fitAll }
+  );
+
+  const section = state.gpxSections[idx];
+  const circles = sampleCirclesAlongSection(section.points, state.radiusKm);
+  if (state.abortCtrl) state.abortCtrl.abort();
+  state.abortCtrl = new AbortController();
+  state.gpxCancelled = false;
+
+  el.btnCancelScan.classList.remove("hidden");
+  el.loadingBar.classList.remove("hidden");
+
+  const mergedById = new Map();
+  const sourcesMap = new Map();
+  let completed = 0;
+
+  const queue = [...circles];
+  const worker = async () => {
+    while (queue.length && !state.gpxCancelled) {
+      const center = queue.shift();
+      el.loadingText.textContent = t(state.lang, "scanningSegment", {
+        i: Math.min(circles.length, completed + 1),
+        n: circles.length,
+      });
+      const params = buildDiscoverParams(center.lat, center.lon, state.radiusKm);
+      const res = await fetch(`/api/discover?${params}`, {
+        signal: state.abortCtrl.signal,
+        headers: getDiscoverHeaders(),
+      });
+      completed += 1;
+      if (!res.ok) continue;
+      const data = await res.json();
+      for (const s of data.sources || []) {
+        const prev = sourcesMap.get(s.name);
+        sourcesMap.set(s.name, {
+          ...s,
+          count: (prev ? prev.count : 0) + (s.count || 0),
+        });
+      }
+      for (const attr of data.attractions || []) {
+        const offRoute = distanceToPolylineKm(attr.lat, attr.lon, section.points);
+        if (offRoute <= state.radiusKm + 0.35) {
+          const roundedOff = Math.round(offRoute * 100) / 100;
+          const prevAttr = mergedById.get(attr.id);
+          if (!prevAttr || roundedOff < prevAttr.distance_km) {
+            mergedById.set(attr.id, { ...attr, distance_km: roundedOff });
+          }
+        }
+      }
     }
-  }
-  const sorted = [...subMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  el.subcategoryFilter.innerHTML =
-    '<option value="all">All types</option>' +
-    sorted
-      .map(([k, label]) => `<option value="${k}">${label}</option>`)
-      .join("");
+  };
 
-  if (subMap.has(prev)) {
-    el.subcategoryFilter.value = prev;
-  } else {
-    state.activeSubcategory = "all";
-    el.subcategoryFilter.value = "all";
+  try {
+    await Promise.all([worker(), worker()]);
+    const allAttractions = [...mergedById.values()].sort(
+      (a, b) => b.score - a.score || a.distance_km - b.distance_km
+    );
+    state.attractions = allAttractions.slice(0, 220);
+    state.sources = [...sourcesMap.values()];
+    refreshPoiTreeUI();
+    applyFiltersAndRender();
+    renderSourcesStatus(el.sourcesStatusList, state.sources);
+    updateStatusSummary(false);
+  } catch (err) {
+    if (err.name !== "AbortError") {
+      el.resultsMeta.textContent = `Error: ${err.message}`;
+    }
+  } finally {
+    el.loadingBar.classList.add("hidden");
+    el.btnCancelScan.classList.add("hidden");
   }
 }
+
+// --- Filtering & Rendering ---
 
 function getFilteredAttractions() {
   let list = state.attractions.filter((a) => {
-    if (state.activeCategory !== "all" && a.category !== state.activeCategory) {
-      return false;
-    }
-    if (state.activeSubcategory !== "all" && a.subcategory !== state.activeSubcategory) {
+    if (!state.selectedPoiTypes.has(a.subcategory)) {
       return false;
     }
     if (state.topOnly && !a.is_unesco && a.score < 32) {
@@ -186,15 +519,28 @@ function getFilteredAttractions() {
 
 function applyFiltersAndRender() {
   const filtered = getFilteredAttractions();
-  renderResultsList(el.resultsList, filtered, state.selectedId, handleSelectAttraction);
-  mapCtrl.renderAttractions(filtered, handleSelectAttraction);
+  renderResultsList(el.resultsList, filtered, state.selectedId, handleSelectAttraction, {
+    lang: state.lang,
+    units: state.units,
+  });
+  mapCtrl.renderAttractions(filtered, handleSelectAttraction, {
+    lang: state.lang,
+    units: state.units,
+  });
+  updateStatusSummary(false);
 }
 
 function handleSelectAttraction(attr) {
   state.selectedId = attr.id;
   closeMobileControls();
+  closeSettingsPanel();
+  closePoiTree();
   mapCtrl.highlightAttraction(attr);
-  renderDetailPanel(el.detailPanel, el.detailContent, attr);
+  renderDetailPanel(el.detailPanel, el.detailContent, attr, {
+    lang: state.lang,
+    units: state.units,
+    isRouteMode: Boolean(state.gpxTrack),
+  });
   applyFiltersAndRender();
 }
 
@@ -202,20 +548,87 @@ function closeDetailView({ restoreSidebar = false } = {}) {
   state.selectedId = null;
   mapCtrl.highlightAttraction(null);
   renderDetailPanel(el.detailPanel, el.detailContent, null);
-  if (restoreSidebar && state.lat !== null) {
+  if (restoreSidebar && (state.lat !== null || state.gpxTrack)) {
     el.sidebar.classList.remove("collapsed");
     el.reopenBtn.classList.add("hidden");
   }
   applyFiltersAndRender();
 }
 
-// Mobile Controls Toggle
+// --- Event Listeners ---
+
 el.btnMobileControls.addEventListener("click", () => {
+  closeSettingsPanel();
+  closePoiTree();
   const isOpen = el.hudCollapsible.classList.toggle("open");
   el.btnMobileControls.classList.toggle("active", isOpen);
   el.btnMobileControls.setAttribute("aria-expanded", String(isOpen));
 });
 
+el.btnSettings.addEventListener("click", (e) => {
+  e.stopPropagation();
+  closePoiTree();
+  const willOpen = el.settingsPanel.classList.contains("hidden");
+  if (willOpen) {
+    el.settingsPanel.classList.remove("hidden");
+    el.btnSettings.classList.add("active");
+    el.btnSettings.setAttribute("aria-expanded", "true");
+    closeMobileControls();
+  } else {
+    closeSettingsPanel();
+  }
+});
+
+el.btnCloseSettings.addEventListener("click", closeSettingsPanel);
+
+el.btnPoiTree.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const willOpen = el.poiTreeDropdown.classList.contains("hidden");
+  if (willOpen) {
+    refreshPoiTreeUI();
+    el.poiTreeDropdown.classList.remove("hidden");
+    el.btnPoiTree.classList.add("open");
+    el.btnPoiTree.setAttribute("aria-expanded", "true");
+  } else {
+    closePoiTree();
+  }
+});
+
+el.btnTreeSights.addEventListener("click", () => {
+  state.selectedPoiTypes = getDefaultSightseeingSet();
+  handlePoiSelectionChanged();
+});
+
+el.btnTreeAll.addEventListener("click", () => {
+  state.selectedPoiTypes = getAllPoiTypesSet();
+  handlePoiSelectionChanged();
+});
+
+el.btnTreeClear.addEventListener("click", () => {
+  state.selectedPoiTypes = new Set();
+  handlePoiSelectionChanged();
+});
+
+document.addEventListener("click", (e) => {
+  if (!el.gotoForm.contains(e.target)) {
+    hideGotoDropdown();
+  }
+  if (
+    !el.settingsPanel.classList.contains("hidden") &&
+    !el.settingsPanel.contains(e.target) &&
+    !el.btnSettings.contains(e.target)
+  ) {
+    closeSettingsPanel();
+  }
+  if (
+    !el.poiTreeDropdown.classList.contains("hidden") &&
+    !el.poiTreeWrap.contains(e.target)
+  ) {
+    closePoiTree();
+  }
+});
+
+// Place or Coordinates search
 function parseCoordinatesInput(text) {
   const match = String(text || "").match(
     /^\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*([NSns])?\s*[,;\s]+\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*([EWew])?\s*$/
@@ -239,35 +652,6 @@ function hideGotoDropdown() {
   el.gotoDropdown.innerHTML = "";
 }
 
-function showGotoResults(results) {
-  if (!results.length) {
-    el.gotoDropdown.innerHTML = '<div class="goto-empty">No matching place found. Try "City, Country" or "lat, lon".</div>';
-    el.gotoDropdown.classList.remove("hidden");
-    return;
-  }
-  el.gotoDropdown.innerHTML = results
-    .map(
-      (r, idx) => `
-      <button type="button" class="goto-option" data-idx="${idx}" role="option">
-        <strong>${escapeHtml(r.name)}</strong>
-        <span>${escapeHtml(r.subtitle || `${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}`)}</span>
-      </button>`
-    )
-    .join("");
-  el.gotoDropdown.classList.remove("hidden");
-
-  el.gotoDropdown.querySelectorAll(".goto-option").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const chosen = results[Number(btn.dataset.idx)];
-      if (!chosen) return;
-      el.gotoInput.value = chosen.subtitle ? `${chosen.name}, ${chosen.subtitle}` : chosen.name;
-      hideGotoDropdown();
-      closeMobileControls();
-      selectPoint(chosen.lat, chosen.lon, { fitBounds: true });
-    });
-  });
-}
-
 el.gotoForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const query = el.gotoInput.value.trim();
@@ -277,6 +661,9 @@ el.gotoForm.addEventListener("submit", async (e) => {
   if (direct) {
     hideGotoDropdown();
     closeMobileControls();
+    closeSettingsPanel();
+    closePoiTree();
+    clearGpxState({ keepResults: false });
     selectPoint(direct.lat, direct.lon, { fitBounds: true });
     return;
   }
@@ -289,64 +676,129 @@ el.gotoForm.addEventListener("submit", async (e) => {
     const data = await res.json();
     const results = data.results || [];
     if (!results.length) {
-      showGotoResults([]);
+      el.gotoDropdown.innerHTML = `<div class="goto-empty">${escapeHtml(t(state.lang, "noPlaceFound"))}</div>`;
+      el.gotoDropdown.classList.remove("hidden");
       return;
     }
     const top = results[0];
     closeMobileControls();
+    closeSettingsPanel();
+    closePoiTree();
     hideGotoDropdown();
+    clearGpxState({ keepResults: false });
     selectPoint(top.lat, top.lon, { fitBounds: true });
   } catch (err) {
     el.gotoDropdown.innerHTML = `<div class="goto-empty">${escapeHtml(err.message)}</div>`;
     el.gotoDropdown.classList.remove("hidden");
   } finally {
     el.gotoSubmit.disabled = false;
-    el.gotoSubmit.textContent = "Go";
+    el.gotoSubmit.textContent = t(state.lang, "go");
   }
 });
 
-document.addEventListener("click", (e) => {
-  if (!el.gotoForm.contains(e.target)) {
-    hideGotoDropdown();
-  }
-});
-
-// Radius buttons — update circle & re-query immediately without re-clicking map
+// Radius buttons
 document.getElementById("radius-pills").addEventListener("click", (e) => {
   const btn = e.target.closest(".radius-btn");
   if (!btn) return;
-  const r = Number(btn.dataset.radius);
-  if (!r || r === state.radiusKm) return;
+  const idx = Number(btn.dataset.idx);
+  if (idx === state.radiusIdx) return;
 
-  state.radiusKm = r;
-  el.mobileRadiusTag.textContent = `${r} km`;
-  document.querySelectorAll(".radius-btn").forEach((b) => b.classList.remove("active"));
-  btn.classList.add("active");
+  state.radiusIdx = idx;
+  syncSettingsUI();
+  if (isMobileViewport()) closeMobileControls();
 
-  if (isMobileViewport()) {
-    closeMobileControls();
-  }
-
-  if (state.lat !== null && state.lon !== null) {
+  if (state.gpxTrack) {
+    activateGpxTrack(false);
+  } else if (state.lat !== null && state.lon !== null) {
     mapCtrl.setSearchArea(state.lat, state.lon, state.radiusKm, { fitBounds: true });
     fetchAttractions();
   }
 });
 
-// Category filter chips
-document.getElementById("category-filters").addEventListener("click", (e) => {
-  const chip = e.target.closest(".cat-chip");
-  if (!chip) return;
-  state.activeCategory = chip.dataset.cat;
-  document.querySelectorAll(".cat-chip").forEach((c) => c.classList.remove("active"));
-  chip.classList.add("active");
-  populateSubcategorySelect(state.attractions);
-  applyFiltersAndRender();
+// GPX Route file picker & sections
+el.btnGpxRoute.addEventListener("click", () => {
+  closeMobileControls();
+  closeSettingsPanel();
+  el.gpxFileInput.click();
 });
 
-el.subcategoryFilter.addEventListener("change", () => {
-  state.activeSubcategory = el.subcategoryFilter.value;
+el.gpxFileInput.addEventListener("change", async () => {
+  const file = el.gpxFileInput.files && el.gpxFileInput.files[0];
+  el.gpxFileInput.value = "";
+  if (!file) return;
+
+  const text = await file.text();
+  const parsed = parseGpxText(text);
+  if (!parsed.points || parsed.points.length < 2) {
+    alert(t(state.lang, "invalidGpx"));
+    return;
+  }
+
+  state.lat = null;
+  state.lon = null;
+  state.gpxTrack = {
+    name: parsed.name || file.name.replace(/\.gpx$/i, ""),
+    points: parsed.points,
+  };
+  state.activeSectionIdx = 0;
+  activateGpxTrack(true);
+});
+
+el.gpxSectionPills.addEventListener("click", (e) => {
+  const btn = e.target.closest(".gpx-sec-btn");
+  if (!btn) return;
+  const idx = Number(btn.dataset.sec);
+  if (Number.isFinite(idx)) {
+    selectGpxSection(idx, { fitAll: false });
+  }
+});
+
+el.btnClearGpx.addEventListener("click", () => {
+  clearGpxState({ keepResults: false });
+  updateStatusSummary();
+});
+
+el.btnCancelScan.addEventListener("click", () => {
+  state.gpxCancelled = true;
+  if (state.abortCtrl) state.abortCtrl.abort();
+});
+
+// Units switcher
+function setUnitSystem(unit) {
+  if (unit === state.units) return;
+  state.units = unit;
+  localStorage.setItem("ac_units", unit);
+  syncSettingsUI();
+  if (state.gpxSections.length) renderGpxSectionPills();
   applyFiltersAndRender();
+  if (state.selectedId) {
+    const sel = state.attractions.find((a) => a.id === state.selectedId);
+    if (sel) {
+      renderDetailPanel(el.detailPanel, el.detailContent, sel, {
+        lang: state.lang,
+        units: state.units,
+        isRouteMode: Boolean(state.gpxTrack),
+      });
+    }
+  }
+  updateStatusSummary();
+  if (state.gpxTrack) {
+    selectGpxSection(state.activeSectionIdx, { fitAll: false });
+  } else if (state.lat !== null && state.lon !== null) {
+    mapCtrl.setSearchArea(state.lat, state.lon, state.radiusKm, { fitBounds: true });
+    fetchAttractions();
+  }
+}
+
+el.unitMetric.addEventListener("click", () => setUnitSystem("metric"));
+el.unitImperial.addEventListener("click", () => setUnitSystem("imperial"));
+
+// Language switcher
+el.langSelect.addEventListener("change", () => {
+  state.lang = el.langSelect.value;
+  localStorage.setItem("ac_lang", state.lang);
+  localStorage.setItem("ac_lang_manual", "1");
+  applyTranslations();
 });
 
 el.sortSelect.addEventListener("change", () => {
@@ -360,36 +812,54 @@ el.btnUnescoOnly.addEventListener("click", () => {
   applyFiltersAndRender();
 });
 
-// Sidebar collapse / reopen
 document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
+  closePoiTree();
   el.sidebar.classList.add("collapsed");
   el.reopenBtn.classList.remove("hidden");
 });
 
 el.reopenBtn.addEventListener("click", () => {
   closeMobileControls();
+  closeSettingsPanel();
   el.sidebar.classList.remove("collapsed");
   el.reopenBtn.classList.add("hidden");
 });
 
-el.btnBackDetail.addEventListener("click", () => {
-  closeDetailView({ restoreSidebar: true });
-});
-
-el.btnCloseDetail.addEventListener("click", () => {
-  closeDetailView({ restoreSidebar: false });
-});
+el.btnBackDetail.addEventListener("click", () => closeDetailView({ restoreSidebar: true }));
+el.btnCloseDetail.addEventListener("click", () => closeDetailView({ restoreSidebar: false }));
 
 // Geolocation "Near Me"
 el.btnLocate.addEventListener("click", () => {
   closeMobileControls();
+  closeSettingsPanel();
+  closePoiTree();
   if (!navigator.geolocation) {
     alert("Geolocation is not supported by your browser.");
     return;
   }
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      selectPoint(pos.coords.latitude, pos.coords.longitude, { fitBounds: true });
+    async (pos) => {
+      const { latitude, longitude } = pos.coords;
+      clearGpxState({ keepResults: false });
+      if (!localStorage.getItem("ac_lang_manual")) {
+        try {
+          const r = await fetch(
+            `/api/reverse-country?lat=${latitude.toFixed(4)}&lon=${longitude.toFixed(4)}`
+          );
+          if (r.ok) {
+            const data = await r.json();
+            const detected = countryCodeToLang(data.country_code);
+            if (detected !== state.lang) {
+              state.lang = detected;
+              localStorage.setItem("ac_lang", detected);
+              applyTranslations();
+            }
+          }
+        } catch {
+          // ignore reverse lookup failures
+        }
+      }
+      selectPoint(latitude, longitude, { fitBounds: true });
     },
     (err) => {
       alert(`Could not determine your location: ${err.message}`);
@@ -398,18 +868,9 @@ el.btnLocate.addEventListener("click", () => {
   );
 });
 
-// Biodiversity toggle
-el.btnBioToggle.addEventListener("click", () => {
-  state.includeBiodiversity = !state.includeBiodiversity;
-  el.btnBioToggle.classList.toggle("active", state.includeBiodiversity);
-  el.btnBioToggle.setAttribute("aria-checked", String(state.includeBiodiversity));
-  if (state.lat !== null && state.lon !== null) {
-    fetchAttractions();
-  }
-});
-
 // Sources modal
 el.btnSources.addEventListener("click", () => {
+  closeSettingsPanel();
   closeMobileControls();
   renderSourcesStatus(el.sourcesStatusList, state.sources);
   el.sourcesModal.classList.remove("hidden");
@@ -427,13 +888,11 @@ el.sourcesModal.addEventListener("click", (e) => {
 
 el.btnSaveOtm.addEventListener("click", () => {
   const val = el.otmKeyInput.value.trim();
-  if (val) {
-    localStorage.setItem("otm_api_key", val);
-  } else {
-    localStorage.removeItem("otm_api_key");
-  }
+  if (val) localStorage.setItem("otm_api_key", val);
+  else localStorage.removeItem("otm_api_key");
   el.sourcesModal.classList.add("hidden");
-  if (state.lat !== null && state.lon !== null) {
-    fetchAttractions();
-  }
+  refreshActiveQuery();
 });
+
+// Initialize localized UI on startup
+applyTranslations();

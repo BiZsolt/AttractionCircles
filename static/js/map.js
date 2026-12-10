@@ -1,10 +1,13 @@
-/** Map setup, base layers, radius circle visualization, and clustered markers. */
+/** Map setup, base layers, radius circle visualization, GPX route sections, and clustered markers. */
+
+import { formatDistance, t, translateSubcategory } from "./i18n.js?v=14";
 
 export const CATEGORY_COLORS = {
   nature: "#2dd4bf",
   history: "#e5a955",
   architecture_culture: "#7dd3fc",
   recreation: "#38bdf8",
+  utilities: "#f59e0b",
 };
 
 const CATEGORY_GLYPHS = {
@@ -12,6 +15,14 @@ const CATEGORY_GLYPHS = {
   history: "🏛",
   architecture_culture: "✦",
   recreation: "🥾",
+  utilities: "⛺",
+};
+
+const SUBCAT_GLYPHS = {
+  drinking_water: "💧",
+  bike_repair: "🔧",
+  camp_site: "⛺",
+  shelter_cabin: "🛖",
 };
 
 export function createMapController(containerId, onLocationSelect) {
@@ -78,6 +89,8 @@ export function createMapController(containerId, onLocationSelect) {
   });
   map.addLayer(clusterGroup);
 
+  const gpxLayerGroup = L.layerGroup().addTo(map);
+
   let centerMarker = null;
   let searchCircle = null;
   const markerById = new Map();
@@ -88,7 +101,23 @@ export function createMapController(containerId, onLocationSelect) {
     onLocationSelect(wrapped.lat, wrapped.lng, { pan: false });
   });
 
+  function clearSearchArea() {
+    if (centerMarker) {
+      map.removeLayer(centerMarker);
+      centerMarker = null;
+    }
+    if (searchCircle) {
+      map.removeLayer(searchCircle);
+      searchCircle = null;
+    }
+  }
+
+  function clearGpxLayers() {
+    gpxLayerGroup.clearLayers();
+  }
+
   function setSearchArea(lat, lon, radiusKm, { fitBounds = false } = {}) {
+    clearGpxLayers();
     const latlng = L.latLng(lat, lon);
     const radiusMeters = radiusKm * 1000;
 
@@ -134,31 +163,100 @@ export function createMapController(containerId, onLocationSelect) {
     }
   }
 
-  function renderAttractions(attractions, onMarkerClick) {
+  function renderGpxSections(sections, activeIndex, onSectionSelect, { lang = "en", units = "metric", fitAll = false } = {}) {
+    clearSearchArea();
+    gpxLayerGroup.clearLayers();
+    if (!sections || !sections.length) return;
+
+    const allBounds = L.latLngBounds([]);
+    let activeBounds = null;
+
+    // Draw inactive sections first, then active section on top
+    sections.forEach((sec, idx) => {
+      if (idx === activeIndex) return;
+      const line = L.polyline(sec.points, {
+        color: "#a88d65",
+        weight: 4,
+        opacity: 0.72,
+        dashArray: "7 6",
+      });
+      const startTxt = formatDistance(sec.startKm, units);
+      const endTxt = formatDistance(sec.endKm, units);
+      line.bindTooltip(
+        `${t(lang, "sectionLabel")} ${idx + 1} (${startTxt}–${endTxt})`,
+        { sticky: true }
+      );
+      line.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        onSectionSelect(idx);
+      });
+      gpxLayerGroup.addLayer(line);
+      allBounds.extend(line.getBounds());
+    });
+
+    const activeSec = sections[activeIndex];
+    if (activeSec) {
+      const glowLine = L.polyline(activeSec.points, {
+        color: "#2dd4bf",
+        weight: 16,
+        opacity: 0.18,
+        interactive: false,
+      });
+      const activeLine = L.polyline(activeSec.points, {
+        color: "#5cf2e4",
+        weight: 5,
+        opacity: 0.95,
+      });
+      const startTxt = formatDistance(activeSec.startKm, units);
+      const endTxt = formatDistance(activeSec.endKm, units);
+      activeLine.bindTooltip(
+        `${t(lang, "sectionLabel")} ${activeIndex + 1} (${startTxt}–${endTxt})`,
+        { sticky: true }
+      );
+      gpxLayerGroup.addLayer(glowLine);
+      gpxLayerGroup.addLayer(activeLine);
+      activeBounds = activeLine.getBounds();
+      allBounds.extend(activeBounds);
+    }
+
+    if (fitAll && allBounds.isValid()) {
+      map.fitBounds(allBounds, { padding: [70, 70], maxZoom: 13 });
+    } else if (activeBounds && activeBounds.isValid()) {
+      map.fitBounds(activeBounds, { padding: [75, 75], maxZoom: 13 });
+    }
+  }
+
+  function _iconFor(attr) {
+    const color = CATEGORY_COLORS[attr.category] || "#475569";
+    const glyph = attr.is_unesco
+      ? "★"
+      : SUBCAT_GLYPHS[attr.subcategory] || CATEGORY_GLYPHS[attr.category] || "•";
+    const classes = [
+      "custom-pin",
+      attr.is_unesco ? "unesco-ring" : "",
+      attr.id === selectedId ? "selected" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    return L.divIcon({
+      className: "",
+      html: `<div class="${classes}" style="background:${color}">${glyph}</div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
+    });
+  }
+
+  function renderAttractions(attractions, onMarkerClick, { lang = "en", units = "metric" } = {}) {
     clusterGroup.clearLayers();
     markerById.clear();
 
     for (const attr of attractions) {
-      const color = CATEGORY_COLORS[attr.category] || "#475569";
-      const glyph = attr.is_unesco ? "★" : CATEGORY_GLYPHS[attr.category] || "•";
-      const classes = [
-        "custom-pin",
-        attr.is_unesco ? "unesco-ring" : "",
-        attr.id === selectedId ? "selected" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-
-      const icon = L.divIcon({
-        className: "",
-        html: `<div class="${classes}" style="background:${color}">${glyph}</div>`,
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-      });
-
-      const marker = L.marker([attr.lat, attr.lon], { icon });
+      const marker = L.marker([attr.lat, attr.lon], { icon: _iconFor(attr) });
+      const subLabel = translateSubcategory(lang, attr.subcategory, attr.subcategory_label);
+      const distText = formatDistance(attr.distance_km, units);
       marker.bindTooltip(
-        `<strong>${escapeHtml(attr.name)}</strong><br/>${escapeHtml(attr.subcategory_label)} &bull; ${attr.distance_km} km`,
+        `<strong>${escapeHtml(attr.name)}</strong><br/>${escapeHtml(subLabel)} &bull; ${distText}`,
         { direction: "top", offset: [0, -12] }
       );
       marker.on("click", (e) => {
@@ -176,32 +274,20 @@ export function createMapController(containerId, onLocationSelect) {
     if (attr) {
       map.panTo([attr.lat, attr.lon], { animate: true });
     }
-    // Update marker icons to reflect selection
-    for (const [id, entry] of markerById.entries()) {
-      const color = CATEGORY_COLORS[entry.attr.category] || "#475569";
-      const glyph = entry.attr.is_unesco
-        ? "★"
-        : CATEGORY_GLYPHS[entry.attr.category] || "•";
-      const classes = [
-        "custom-pin",
-        entry.attr.is_unesco ? "unesco-ring" : "",
-        id === selectedId ? "selected" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-
-      entry.marker.setIcon(
-        L.divIcon({
-          className: "",
-          html: `<div class="${classes}" style="background:${color}">${glyph}</div>`,
-          iconSize: [30, 30],
-          iconAnchor: [15, 15],
-        })
-      );
+    for (const entry of markerById.values()) {
+      entry.marker.setIcon(_iconFor(entry.attr));
     }
   }
 
-  return { setSearchArea, renderAttractions, highlightAttraction, map };
+  return {
+    setSearchArea,
+    clearSearchArea,
+    renderGpxSections,
+    clearGpxLayers,
+    renderAttractions,
+    highlightAttraction,
+    map,
+  };
 }
 
 export function escapeHtml(str) {

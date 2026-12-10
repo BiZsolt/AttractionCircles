@@ -1,19 +1,26 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=8";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=14";
+import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=14";
 
-const CATEGORY_LABELS = {
-  nature: "Nature",
-  history: "History & Archaeology",
-  architecture_culture: "Architecture & Culture",
-  recreation: "Outdoor Recreation",
+const CAT_KEY_TO_I18N = {
+  nature: "catNature",
+  history: "catHistory",
+  architecture_culture: "catCulture",
+  recreation: "catRecreation",
+  utilities: "catUtilities",
 };
 
-export function renderResultsList(container, attractions, selectedId, onSelect) {
+export function renderResultsList(
+  container,
+  attractions,
+  selectedId,
+  onSelect,
+  { lang = "en", units = "metric" } = {}
+) {
   container.innerHTML = "";
   if (!attractions.length) {
-    container.innerHTML =
-      '<div class="empty-state">No attractions matched the current filters in this circle. Try increasing the radius or switching categories.</div>';
+    container.innerHTML = `<div class="empty-state">${escapeHtml(t(lang, "emptyState"))}</div>`;
     return;
   }
 
@@ -32,6 +39,8 @@ export function renderResultsList(container, attractions, selectedId, onSelect) 
       ? '<span class="badge badge-unesco">UNESCO</span>'
       : "";
 
+    const subLabel = translateSubcategory(lang, attr.subcategory, attr.subcategory_label);
+    const distLabel = formatDistance(attr.distance_km, units);
     const desc = attr.short_description || attr.description || "";
 
     card.innerHTML = `
@@ -39,10 +48,10 @@ export function renderResultsList(container, attractions, selectedId, onSelect) 
       <div class="place-info">
         <div class="place-top">
           <h3 class="place-name">${escapeHtml(attr.name)}</h3>
-          <span class="place-dist">${attr.distance_km} km</span>
+          <span class="place-dist">${distLabel}</span>
         </div>
         <div class="place-badges">
-          <span class="badge badge-${attr.category}">${escapeHtml(attr.subcategory_label)}</span>
+          <span class="badge badge-${attr.category}">${escapeHtml(subLabel)}</span>
           ${unescoBadge}
         </div>
         ${desc ? `<p class="place-desc">${escapeHtml(desc)}</p>` : ""}
@@ -61,30 +70,38 @@ export function renderResultsList(container, attractions, selectedId, onSelect) 
   container.appendChild(frag);
 }
 
-export function renderDetailPanel(panelEl, contentEl, attr) {
+export function renderDetailPanel(
+  panelEl,
+  contentEl,
+  attr,
+  { lang = "en", units = "metric", isRouteMode = false } = {}
+) {
   if (!attr) {
     panelEl.classList.add("hidden");
     return;
   }
 
   const color = CATEGORY_COLORS[attr.category] || "#475569";
+  const subLabel = translateSubcategory(lang, attr.subcategory, attr.subcategory_label);
   const heroHtml = attr.image_url || attr.thumb_url
     ? `<img class="detail-hero" src="${escapeHtml(attr.image_url || attr.thumb_url)}" alt="${escapeHtml(attr.name)}" />`
-    : `<div class="detail-hero-fallback" style="background:${color}">${escapeHtml(attr.subcategory_label)}</div>`;
+    : `<div class="detail-hero-fallback" style="background:${color}">${escapeHtml(subLabel)}</div>`;
 
+  const distKey = isRouteMode ? "offRouteLabel" : "distanceLabel";
+  const catLabel = t(lang, CAT_KEY_TO_I18N[attr.category] || "catCulture");
   const facts = [
-    `<span><strong>Distance:</strong> ${attr.distance_km} km</span>`,
-    `<span><strong>Category:</strong> ${escapeHtml(CATEGORY_LABELS[attr.category] || attr.category)}</span>`,
-    `<span><strong>Score:</strong> ${Math.round(attr.score)}/100</span>`,
+    `<span><strong>${escapeHtml(t(lang, distKey))}:</strong> ${formatDistance(attr.distance_km, units)}</span>`,
+    `<span><strong>${escapeHtml(t(lang, "categoryLabel"))}:</strong> ${escapeHtml(catLabel)}</span>`,
+    `<span><strong>${escapeHtml(t(lang, "scoreLabel"))}:</strong> ${Math.round(attr.score)}/100</span>`,
   ];
   if (attr.elevation_m !== null && attr.elevation_m !== undefined) {
-    facts.push(`<span><strong>Elevation:</strong> ${Math.round(attr.elevation_m)} m</span>`);
+    facts.push(`<span><strong>${escapeHtml(t(lang, "elevationLabel"))}:</strong> ${formatElevation(attr.elevation_m, units)}</span>`);
   }
   if (attr.inception) {
-    facts.push(`<span><strong>Origin:</strong> ${escapeHtml(attr.inception)}</span>`);
+    facts.push(`<span><strong>${escapeHtml(t(lang, "originLabel"))}:</strong> ${escapeHtml(attr.inception)}</span>`);
   }
   if (attr.heritage_status) {
-    facts.push(`<span><strong>Status:</strong> ${escapeHtml(attr.heritage_status)}</span>`);
+    facts.push(`<span><strong>${escapeHtml(t(lang, "statusLabel"))}:</strong> ${escapeHtml(attr.heritage_status)}</span>`);
   }
 
   const lat = attr.lat.toFixed(6);
@@ -98,16 +115,16 @@ export function renderDetailPanel(panelEl, contentEl, attr) {
 
   const extLinks = [];
   if (attr.wikipedia_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikipedia_url)}" target="_blank" rel="noopener noreferrer">Wikipedia</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikipedia_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "wikipedia"))}</a>`);
   }
   if (attr.wikidata_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikidata_url)}" target="_blank" rel="noopener noreferrer">Wikidata</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.wikidata_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "wikidata"))}</a>`);
   }
   if (attr.osm_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.osm_url)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.osm_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "openStreetMap"))}</a>`);
   }
   if (attr.official_url) {
-    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.official_url)}" target="_blank" rel="noopener noreferrer">Official Site</a>`);
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "officialSite"))}</a>`);
   }
 
   const contextParts = [attr.subcategory_label];
@@ -130,38 +147,38 @@ export function renderDetailPanel(panelEl, contentEl, attr) {
     ${heroHtml}
     <div class="detail-body">
       <div class="place-badges">
-        <span class="badge badge-${attr.category}">${escapeHtml(attr.subcategory_label)}</span>
+        <span class="badge badge-${attr.category}">${escapeHtml(subLabel)}</span>
         ${attr.is_unesco ? '<span class="badge badge-unesco">UNESCO World Heritage</span>' : ""}
         ${attr.sources.map((s) => `<span class="badge">${escapeHtml(s.toUpperCase())}</span>`).join("")}
       </div>
       <h2 class="detail-title">${escapeHtml(attr.name)}</h2>
       <div class="detail-facts">${facts.join("")}</div>
-      <p class="detail-desc">${escapeHtml(attr.description || attr.short_description || "No summary description is available in open databases yet. Use Wikipedia or Ask AI below to learn more.")}</p>
+      <p class="detail-desc">${escapeHtml(attr.description || attr.short_description || t(lang, "noDescFallback"))}</p>
 
       <div class="nav-section">
-        <h3>Navigate / Directions</h3>
+        <h3>${escapeHtml(t(lang, "navigateTitle"))}</h3>
         <div class="nav-grid">
-          <a class="nav-btn primary" href="${googleMapsUrl}" target="_blank" rel="noopener noreferrer">Google Maps</a>
-          <a class="nav-btn" href="${osmDirectionsUrl}" target="_blank" rel="noopener noreferrer">OSM Directions</a>
-          <a class="nav-btn" href="${appleMapsUrl}" target="_blank" rel="noopener noreferrer">Apple Maps</a>
-          <a class="nav-btn" href="${geoUri}">Device Maps App</a>
+          <a class="nav-btn primary" href="${googleMapsUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "googleMaps"))}</a>
+          <a class="nav-btn" href="${osmDirectionsUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "osmDirections"))}</a>
+          <a class="nav-btn" href="${appleMapsUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "appleMaps"))}</a>
+          <a class="nav-btn" href="${geoUri}">${escapeHtml(t(lang, "deviceMaps"))}</a>
         </div>
       </div>
 
       ${
         extLinks.length
-          ? `<div class="links-section"><h3>Learn More</h3><div class="ext-links">${extLinks.join("")}</div></div>`
+          ? `<div class="links-section"><h3>${escapeHtml(t(lang, "learnMoreTitle"))}</h3><div class="ext-links">${extLinks.join("")}</div></div>`
           : ""
       }
 
       <div class="links-section ai-section">
-        <h3>Ask AI Summary</h3>
+        <h3>${escapeHtml(t(lang, "askAiTitle"))}</h3>
         <div class="ai-actions">
-          <a class="ext-link ai-link" href="${perplexityUrl}" target="_blank" rel="noopener noreferrer">Ask Perplexity</a>
-          <a class="ext-link ai-link" href="${claudeUrl}" target="_blank" rel="noopener noreferrer">Ask Claude</a>
-          <button type="button" class="ext-link ai-copy-btn" id="btn-copy-ai-prompt">Copy AI Prompt</button>
+          <a class="ext-link ai-link" href="${perplexityUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "askPerplexity"))}</a>
+          <a class="ext-link ai-link" href="${claudeUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "askClaude"))}</a>
+          <button type="button" class="ext-link ai-copy-btn" id="btn-copy-ai-prompt">${escapeHtml(t(lang, "copyAiPrompt"))}</button>
         </div>
-        <p class="ai-hint">Opens in your own AI account or copies a ready-to-paste prompt for Gemini / ChatGPT.</p>
+        <p class="ai-hint">${escapeHtml(t(lang, "aiHint"))}</p>
       </div>
 
       ${attributionHtml}
@@ -173,10 +190,10 @@ export function renderDetailPanel(panelEl, contentEl, attr) {
     copyBtn.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(aiPrompt);
-        copyBtn.textContent = "Prompt Copied!";
+        copyBtn.textContent = t(lang, "promptCopied");
         copyBtn.classList.add("copied");
         setTimeout(() => {
-          copyBtn.textContent = "Copy AI Prompt";
+          copyBtn.textContent = t(lang, "copyAiPrompt");
           copyBtn.classList.remove("copied");
         }, 2000);
       } catch {

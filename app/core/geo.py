@@ -115,9 +115,23 @@ def ring_sample_points(lat: float, lon: float, radius_km: float) -> list[tuple[f
     return points
 
 
-def make_cache_key(lat: float, lon: float, radius_km: float, include_biodiversity: bool) -> str:
+def make_cache_key(
+    lat: float,
+    lon: float,
+    radius_km: float,
+    include_biodiversity: bool,
+    include_shelters: bool = False,
+    include_water: bool = False,
+    include_bike_repair: bool = False,
+) -> str:
     """Create a grid-snapped cache key (~100m cell) to boost cache hits on nearby clicks."""
     snap_lat = round(lat, 3)
     snap_lon = round(lon, 3)
     snap_r = round(radius_km, 1)
-    return f"discover:{snap_lat}:{snap_lon}:{snap_r}:bio={int(include_biodiversity)}"
+    return (
+        f"discover:{snap_lat}:{snap_lon}:{snap_r}"
+        f":bio={int(include_biodiversity)}"
+        f":sh={int(include_shelters)}"
+        f":wt={int(include_water)}"
+        f":bk={int(include_bike_repair)}"
+    )

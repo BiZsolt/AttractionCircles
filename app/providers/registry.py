@@ -47,11 +47,22 @@ class DiscoveryService:
         radius_km: float,
         *,
         include_biodiversity: bool = False,
+        include_shelters: bool = False,
+        include_water: bool = False,
+        include_bike_repair: bool = False,
         opentripmap_api_key: str | None = None,
         bypass_cache: bool = False,
     ) -> DiscoveryResponse:
         """Run full multi-source attraction discovery around (lat, lon)."""
-        cache_key = make_cache_key(lat, lon, radius_km, include_biodiversity)
+        cache_key = make_cache_key(
+            lat,
+            lon,
+            radius_km,
+            include_biodiversity,
+            include_shelters,
+            include_water,
+            include_bike_repair,
+        )
         if not bypass_cache and not opentripmap_api_key:
             cached_payload = self.cache.get(cache_key)
             if cached_payload is not None:
@@ -68,6 +79,9 @@ class DiscoveryService:
                         lon,
                         radius_km,
                         include_biodiversity=include_biodiversity,
+                        include_shelters=include_shelters,
+                        include_water=include_water,
+                        include_bike_repair=include_bike_repair,
                         opentripmap_api_key=opentripmap_api_key,
                     )
                     for provider in self.providers

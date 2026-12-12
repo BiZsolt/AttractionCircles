@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
+import weakref
 from typing import Any
 
 import httpx
@@ -31,6 +33,9 @@ class DiscoveryService:
         self.cache = cache
         self.wikidata = WikidataProvider()
         self.commons = CommonsEnricher()
+        self._sem_by_loop: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, asyncio.Semaphore
+        ] = weakref.WeakKeyDictionary()
         self.providers: list[BaseProvider] = [
             OpenStreetMapProvider(),
             self.wikidata,
@@ -39,6 +44,14 @@ class DiscoveryService:
             OpenTripMapProvider(),
             INaturalistProvider(),
         ]
+
+    def _get_semaphore(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        sem = self._sem_by_loop.get(loop)
+        if sem is None:
+            sem = asyncio.Semaphore(3)
+            self._sem_by_loop[loop] = sem
+        return sem
 
     async def discover(
         self,
@@ -53,6 +66,7 @@ class DiscoveryService:
         include_trails: bool = True,
         opentripmap_api_key: str | None = None,
         bypass_cache: bool = False,
+        http_client: httpx.AsyncClient | None = None,
     ) -> DiscoveryResponse:
         """Run full multi-source attraction discovery around (lat, lon)."""
         cache_key = make_cache_key(
@@ -72,62 +86,73 @@ class DiscoveryService:
                 resp.cached = True
                 return resp
 
-        async with httpx.AsyncClient(follow_redirects=True) as client:
-            results = await asyncio.gather(
-                *[
-                    provider.fetch(
-                        client,
-                        lat,
-                        lon,
-                        radius_km,
-                        include_biodiversity=include_biodiversity,
-                        include_shelters=include_shelters,
-                        include_water=include_water,
-                        include_bike_repair=include_bike_repair,
-                        include_trails=include_trails,
-                        opentripmap_api_key=opentripmap_api_key,
-                    )
-                    for provider in self.providers
-                ],
-                return_exceptions=True,
+        async with self._get_semaphore():
+            client_ctx = (
+                nullcontext(http_client)
+                if http_client is not None
+                else httpx.AsyncClient(
+                    follow_redirects=True,
+                    limits=httpx.Limits(max_connections=20, max_keepalive_connections=5),
+                )
             )
-
-            raw_places: list[RawPlace] = []
-            statuses: list[SourceStatus] = []
-
-            for provider, res in zip(self.providers, results):
-                if isinstance(res, Exception):
-                    statuses.append(
-                        SourceStatus(
-                            name=provider.name,
-                            label=provider.label,
-                            status="error",
-                            message=str(res),
+            async with client_ctx as client:
+                results = await asyncio.gather(
+                    *[
+                        provider.fetch(
+                            client,
+                            lat,
+                            lon,
+                            radius_km,
+                            include_biodiversity=include_biodiversity,
+                            include_shelters=include_shelters,
+                            include_water=include_water,
+                            include_bike_repair=include_bike_repair,
+                            include_trails=include_trails,
+                            opentripmap_api_key=opentripmap_api_key,
                         )
-                    )
-                else:
-                    raw_places.extend(res.places)
-                    if res.status:
-                        statuses.append(res.status)
+                        for provider in self.providers
+                    ],
+                    return_exceptions=True,
+                )
 
-            # Batch-enrich any QIDs found in OSM/Wikipedia/OTM that weren't fetched by WikidataProvider
-            await self._enrich_linked_wikidata(client, raw_places)
+                raw_places: list[RawPlace] = []
+                statuses: list[SourceStatus] = []
 
-            # Drop Wikipedia entries that remained unclassified after Wikidata enrichment
-            filtered_raw = [
-                p for p in raw_places if p.subcategory != "unclassified_wp"
-            ]
+                for provider, res in zip(self.providers, results):
+                    if isinstance(res, Exception):
+                        statuses.append(
+                            SourceStatus(
+                                name=provider.name,
+                                label=provider.label,
+                                status="error",
+                                message=str(res),
+                            )
+                        )
+                    else:
+                        raw_places.extend(res.places)
+                        if res.status:
+                            statuses.append(res.status)
 
-            attractions: list[Attraction] = deduplicate_places(
-                filtered_raw, lat, lon, radius_km
-            )
-            attractions = rank_and_filter_attractions(attractions)
+                # Batch-enrich any QIDs found in OSM/Wikipedia/OTM that weren't fetched by WikidataProvider
+                await self._enrich_linked_wikidata(client, raw_places)
 
-            # Enrich top attractions lacking photos using location-matched Wikimedia Commons
-            commons_status = await self.commons.enrich(
-                client, attractions[:60], lat, lon, radius_km
-            )
-            statuses.append(commons_status)
+                # Drop Wikipedia entries that remained unclassified after Wikidata enrichment
+                filtered_raw = [
+                    p for p in raw_places if p.subcategory != "unclassified_wp"
+                ]
+                raw_places.clear()
+
+                attractions: list[Attraction] = deduplicate_places(
+                    filtered_raw, lat, lon, radius_km
+                )
+                filtered_raw.clear()
+                attractions = rank_and_filter_attractions(attractions)
+
+                # Enrich top attractions lacking photos using location-matched Wikimedia Commons
+                commons_status = await self.commons.enrich(
+                    client, attractions[:60], lat, lon, radius_km
+                )
+                statuses.append(commons_status)
 
         category_counts: dict[str, int] = {}
         for attr in attractions:

@@ -25,6 +25,8 @@ class UnescoProvider(BaseProvider):
 
     def __init__(self, cache: SQLiteCache) -> None:
         self._cache = cache
+        self._mem_sites: list[dict[str, Any]] | None = None
+        self._mem_expires_at: float = 0.0
 
     async def fetch(
         self,
@@ -104,8 +106,12 @@ class UnescoProvider(BaseProvider):
         )
 
     async def _load_sites(self, client: httpx.AsyncClient) -> tuple[list[dict[str, Any]], bool]:
+        if self._mem_sites is not None and time.time() < self._mem_expires_at:
+            return self._mem_sites, True
         cached = self._cache.get(_UNESCO_CACHE_KEY)
         if cached is not None:
+            self._mem_sites = cached
+            self._mem_expires_at = time.time() + 3600
             return cached, True
 
         headers = {"User-Agent": settings.user_agent}
@@ -165,4 +171,6 @@ class UnescoProvider(BaseProvider):
 
         if sites:
             self._cache.set(_UNESCO_CACHE_KEY, sites, _UNESCO_TTL_SECONDS)
+            self._mem_sites = sites
+            self._mem_expires_at = time.time() + 3600
         return sites, False

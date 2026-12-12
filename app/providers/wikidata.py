@@ -140,9 +140,9 @@ LIMIT 80"""
         sem = asyncio.Semaphore(3)
         chunks = [unique_qids[i : i + 50] for i in range(0, len(unique_qids), 50)]
 
-        async def _fetch_chunk(chunk: list[str]) -> dict[str, Any]:
+        async def _fetch_chunk(chunk: list[str]) -> dict[str, dict[str, Any]]:
             async with sem:
-                return await get_json_with_retry(
+                raw = await get_json_with_retry(
                     client,
                     settings.wikidata_api_url,
                     params={
@@ -156,6 +156,27 @@ LIMIT 80"""
                     timeout=10.0,
                     retries=1,
                 )
+            # Strip bulky unused claims/sitelinks immediately to keep memory low
+            compact: dict[str, dict[str, Any]] = {}
+            for qid, ent in (raw.get("entities") or {}).items():
+                claims = ent.get("claims") or {}
+                kept_claims: dict[str, Any] = {}
+                for prop in ("P31", "P1435"):
+                    if prop in claims:
+                        kept_claims[prop] = claims[prop]
+                for prop in ("P18", "P856", "P757", "P2044", "P571"):
+                    if claims.get(prop):
+                        kept_claims[prop] = claims[prop][:1]
+                sitelinks = ent.get("sitelinks") or {}
+                kept_sitelinks = {"enwiki": sitelinks["enwiki"]} if "enwiki" in sitelinks else {}
+                compact[qid] = {
+                    "labels": {"en": (ent.get("labels") or {}).get("en") or {}},
+                    "descriptions": {"en": (ent.get("descriptions") or {}).get("en") or {}},
+                    "claims": kept_claims,
+                    "sitelinks": kept_sitelinks,
+                    "_sitelinks_count": len(sitelinks),
+                }
+            return compact
 
         results = await asyncio.gather(
             *[_fetch_chunk(c) for c in chunks], return_exceptions=True
@@ -163,7 +184,7 @@ LIMIT 80"""
         merged: dict[str, dict[str, Any]] = {}
         for res in results:
             if isinstance(res, dict):
-                merged.update(res.get("entities", {}))
+                merged.update(res)
         return merged
 
     @staticmethod
@@ -244,7 +265,7 @@ LIMIT 80"""
             "inception": inception,
             "enwiki_title": enwiki_title,
             "enwiki_url": enwiki_url,
-            "sitelinks_count": len(sitelinks),
+            "sitelinks_count": int(entity.get("_sitelinks_count", len(sitelinks))),
         }
 
     def _entity_to_raw_place(

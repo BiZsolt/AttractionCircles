@@ -154,3 +154,26 @@ def test_qlever_utility_query_binds_classifying_variables():
     assert "osmkey:man_made ?man_made" in q_all
     assert "osmkey:natural ?natural" in q_all
     assert "osmkey:shop ?shop" in q_all
+
+
+def test_parse_wkt_lines_streaming_downsample_and_wikidata_compact():
+    from app.providers.wikidata import WikidataProvider
+
+    coords = ", ".join(f"{18.0 + i * 0.001:.4f} {47.0 + i * 0.001:.4f}" for i in range(100))
+    lines = parse_wkt_lines(f"LINESTRING({coords})", max_points_per_line=10)
+    assert len(lines) == 1
+    assert len(lines[0]) <= 12
+    assert lines[0][0] == [47.0, 18.0]
+    assert lines[0][-1] == [47.099, 18.099]
+
+    info = WikidataProvider.extract_entity_enrichment(
+        {
+            "labels": {"en": {"value": "Test Peak"}},
+            "descriptions": {"en": {"value": "Mountain in Bakony"}},
+            "claims": {},
+            "sitelinks": {"enwiki": {"title": "Test Peak"}},
+            "_sitelinks_count": 14,
+        }
+    )
+    assert info["sitelinks_count"] == 14
+    assert info["enwiki_title"] == "Test Peak"

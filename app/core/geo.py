@@ -115,26 +115,42 @@ def ring_sample_points(lat: float, lon: float, radius_km: float) -> list[tuple[f
     return points
 
 
+def _extract_downsampled_line(block: str, max_points_per_line: int) -> list[list[float]]:
+    """Stream coordinate pairs from a WKT linestring block without allocating full coordinate lists."""
+    est_pts = block.count(",") + 1
+    step = max(1, est_pts // max_points_per_line)
+    pts: list[list[float]] = []
+    last_pt: list[float] | None = None
+    count = 0
+    for match in _WKT_PAIR_RE.finditer(block):
+        lon_s, lat_s = match.group(1), match.group(2)
+        pt = [float(lat_s), float(lon_s)]
+        if count % step == 0:
+            pts.append(pt)
+        last_pt = pt
+        count += 1
+    if count < 2:
+        return []
+    if last_pt is not None and pts[-1] != last_pt:
+        pts.append(last_pt)
+    return pts
+
+
 def parse_wkt_lines(wkt: str, *, max_points_per_line: int = 1200) -> list[list[list[float]]]:
     """Parse LINESTRING / MULTILINESTRING / GEOMETRYCOLLECTION WKT into [[lat, lon], ...] segments."""
     if not wkt:
         return []
-    line_blocks = re.findall(r"LINESTRING\s*\(([^()]+)\)", wkt, flags=re.IGNORECASE)
-    if not line_blocks:
-        # Fallback for MULTILINESTRING inner coordinate groups
-        line_blocks = re.findall(r"\((-?\d[^()]+)\)", wkt)
-
     segments: list[list[list[float]]] = []
-    for block in line_blocks:
-        pairs = _WKT_PAIR_RE.findall(block)
-        if len(pairs) < 2:
-            continue
-        step = max(1, len(pairs) // max_points_per_line)
-        pts = [[float(lat_s), float(lon_s)] for lon_s, lat_s in pairs[::step]]
-        last_lon, last_lat = pairs[-1]
-        if pts[-1] != [float(last_lat), float(last_lon)]:
-            pts.append([float(last_lat), float(last_lon)])
-        segments.append(pts)
+    for m in re.finditer(r"LINESTRING\s*\(([^()]+)\)", wkt, flags=re.IGNORECASE):
+        pts = _extract_downsampled_line(m.group(1), max_points_per_line)
+        if pts:
+            segments.append(pts)
+    if not segments:
+        # Fallback for MULTILINESTRING inner coordinate groups
+        for m in re.finditer(r"\((-?\d[^()]+)\)", wkt):
+            pts = _extract_downsampled_line(m.group(1), max_points_per_line)
+            if pts:
+                segments.append(pts)
     return segments
 
 

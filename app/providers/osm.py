@@ -46,7 +46,7 @@ def _build_qlever_query(lat: float, lon: float, radius_km: float, limit: int = 3
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 
-SELECT ?osm ?name ?tourism ?historic ?natural ?amenity ?leisure ?man_made ?heritage ?sport ?wikidata ?wikipedia ?ele ?geom WHERE {{
+SELECT ?osm ?name ?tourism ?historic ?natural ?amenity ?leisure ?man_made ?heritage ?sport ?wikidata ?wikipedia ?ele (geof:centroid(?geom) AS ?pt) WHERE {{
   ?osm geo:hasGeometry/geo:asWKT ?geom .
   FILTER(geof:sfIntersects(?geom, "{poly_wkt}"^^geo:wktLiteral))
   ?osm osmkey:name ?name .
@@ -160,7 +160,7 @@ def _build_qlever_utility_query(
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 
-SELECT ?osm ?name ?tourism ?amenity ?shelter_type ?man_made ?shop ?natural ?drinking_water ?backcountry ?fee ?capacity ?fireplace ?ele ?geom WHERE {{
+SELECT ?osm ?name ?tourism ?amenity ?shelter_type ?man_made ?shop ?natural ?drinking_water ?backcountry ?fee ?capacity ?fireplace ?ele (geof:centroid(?geom) AS ?pt) WHERE {{
   ?osm geo:hasGeometry/geo:asWKT ?geom .
   FILTER(geof:sfIntersects(?geom, "{poly_wkt}"^^geo:wktLiteral))
   {union_block}
@@ -436,7 +436,7 @@ class OpenStreetMapProvider(BaseProvider):
         places: list[RawPlace] = []
 
         for row in bindings:
-            coords = parse_wkt_point(row.get("geom", {}).get("value", ""))
+            coords = parse_wkt_point((row.get("pt") or row.get("geom") or {}).get("value", ""))
             if not coords:
                 continue
             p_lat, p_lon = coords
@@ -618,7 +618,7 @@ class OpenStreetMapProvider(BaseProvider):
         places: list[RawPlace] = []
 
         for row in bindings:
-            coords = parse_wkt_point(row.get("geom", {}).get("value", ""))
+            coords = parse_wkt_point((row.get("pt") or row.get("geom") or {}).get("value", ""))
             if not coords:
                 continue
             p_lat, p_lon = coords

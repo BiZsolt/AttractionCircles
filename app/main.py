@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager, nullcontext
 import mimetypes
 from pathlib import Path
 from typing import Any
@@ -27,11 +28,35 @@ from app.providers.registry import DiscoveryService
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
+@asynccontextmanager
+async def _lifespan(fastapi_app: FastAPI):
+    shared_client = httpx.AsyncClient(
+        follow_redirects=True,
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=5),
+    )
+    fastapi_app.state.http_client = shared_client
+    try:
+        yield
+    finally:
+        await shared_client.aclose()
+
+
 app = FastAPI(
     title="Attraction Circle",
     description="Spontaneous map-based discovery of natural, cultural, historical, and recreational sights.",
     version="1.0.0",
+    lifespan=_lifespan,
 )
+
+
+def _client_ctx():
+    shared = getattr(app.state, "http_client", None)
+    if shared is not None:
+        return nullcontext(shared)
+    return httpx.AsyncClient(
+        follow_redirects=True,
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=5),
+    )
 
 cache = SQLiteCache(settings.sqlite_db_path)
 discovery_service = DiscoveryService(cache)
@@ -90,7 +115,7 @@ async def geocode_place(
 
     headers = {"User-Agent": settings.user_agent}
     results: list[GeocodeResult] = []
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with _client_ctx() as client:
         try:
             payload = await get_json_with_retry(
                 client,
@@ -190,7 +215,7 @@ async def reverse_country(
     if cached is not None:
         return cached
     country_code = ""
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with _client_ctx() as client:
         try:
             payload = await get_json_with_retry(
                 client,
@@ -258,6 +283,7 @@ async def discover_attractions(
         include_trails=include_trails,
         opentripmap_api_key=x_opentripmap_key,
         bypass_cache=bypass_cache,
+        http_client=getattr(app.state, "http_client", None),
     )
 
 
@@ -271,7 +297,7 @@ async def get_trail_geometry(
     if cached is not None:
         return cached
 
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with _client_ctx() as client:
         wkt = await fetch_trail_wkt(client, osm_id)
     lines = parse_wkt_lines(wkt) if wkt else []
     payload = {

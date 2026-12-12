@@ -22,6 +22,8 @@ class SQLiteCache:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=10.0)
         conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA cache_size=-2000;")
+        conn.execute("PRAGMA temp_store=FILE;")
         return conn
 
     def _init_schema(self) -> None:
@@ -69,6 +71,19 @@ class SQLiteCache:
                     expires_at = excluded.expires_at
                 """,
                 (key, encoded, expires_at),
+            )
+            conn.execute("DELETE FROM cache_entries WHERE expires_at < ?", (time.time(),))
+            conn.execute(
+                """
+                DELETE FROM cache_entries
+                WHERE cache_key NOT LIKE 'static:%'
+                  AND rowid NOT IN (
+                      SELECT rowid FROM cache_entries
+                      WHERE cache_key NOT LIKE 'static:%'
+                      ORDER BY expires_at DESC
+                      LIMIT 500
+                  )
+                """
             )
 
     def purge_expired(self) -> int:

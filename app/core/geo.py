@@ -115,6 +115,29 @@ def ring_sample_points(lat: float, lon: float, radius_km: float) -> list[tuple[f
     return points
 
 
+def parse_wkt_lines(wkt: str, *, max_points_per_line: int = 1200) -> list[list[list[float]]]:
+    """Parse LINESTRING / MULTILINESTRING / GEOMETRYCOLLECTION WKT into [[lat, lon], ...] segments."""
+    if not wkt:
+        return []
+    line_blocks = re.findall(r"LINESTRING\s*\(([^()]+)\)", wkt, flags=re.IGNORECASE)
+    if not line_blocks:
+        # Fallback for MULTILINESTRING inner coordinate groups
+        line_blocks = re.findall(r"\((-?\d[^()]+)\)", wkt)
+
+    segments: list[list[list[float]]] = []
+    for block in line_blocks:
+        pairs = _WKT_PAIR_RE.findall(block)
+        if len(pairs) < 2:
+            continue
+        step = max(1, len(pairs) // max_points_per_line)
+        pts = [[float(lat_s), float(lon_s)] for lon_s, lat_s in pairs[::step]]
+        last_lon, last_lat = pairs[-1]
+        if pts[-1] != [float(last_lat), float(last_lon)]:
+            pts.append([float(last_lat), float(last_lon)])
+        segments.append(pts)
+    return segments
+
+
 def make_cache_key(
     lat: float,
     lon: float,
@@ -123,6 +146,7 @@ def make_cache_key(
     include_shelters: bool = False,
     include_water: bool = False,
     include_bike_repair: bool = False,
+    include_trails: bool = True,
 ) -> str:
     """Create a grid-snapped cache key (~100m cell) to boost cache hits on nearby clicks."""
     snap_lat = round(lat, 3)
@@ -134,4 +158,5 @@ def make_cache_key(
         f":sh={int(include_shelters)}"
         f":wt={int(include_water)}"
         f":bk={int(include_bike_repair)}"
+        f":tr={int(include_trails)}"
     )

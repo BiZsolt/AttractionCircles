@@ -1,6 +1,6 @@
 /** Map setup, base layers, radius circle visualization, GPX route sections, and clustered markers. */
 
-import { formatDistance, t, translateSubcategory } from "./i18n.js?v=15";
+import { formatDistance, t, translateSubcategory } from "./i18n.js?v=16";
 
 export const CATEGORY_COLORS = {
   nature: "#2dd4bf",
@@ -90,6 +90,7 @@ export function createMapController(containerId, onLocationSelect) {
   map.addLayer(clusterGroup);
 
   const gpxLayerGroup = L.layerGroup().addTo(map);
+  const trailOverlayGroup = L.layerGroup().addTo(map);
 
   let centerMarker = null;
   let searchCircle = null;
@@ -114,6 +115,36 @@ export function createMapController(containerId, onLocationSelect) {
 
   function clearGpxLayers() {
     gpxLayerGroup.clearLayers();
+  }
+
+  function clearTrailOverlay() {
+    trailOverlayGroup.clearLayers();
+  }
+
+  function renderTrailOverlay(lines, color = "#38bdf8") {
+    trailOverlayGroup.clearLayers();
+    if (!lines || !lines.length) return;
+    const bounds = L.latLngBounds([]);
+    for (const seg of lines) {
+      if (seg.length < 2) continue;
+      const glow = L.polyline(seg, {
+        color,
+        weight: 10,
+        opacity: 0.22,
+        interactive: false,
+      });
+      const line = L.polyline(seg, {
+        color,
+        weight: 4,
+        opacity: 0.95,
+      });
+      trailOverlayGroup.addLayer(glow);
+      trailOverlayGroup.addLayer(line);
+      bounds.extend(line.getBounds());
+    }
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [70, 70], maxZoom: 14 });
+    }
   }
 
   function setSearchArea(lat, lon, radiusKm, { fitBounds = false } = {}) {
@@ -284,6 +315,8 @@ export function createMapController(containerId, onLocationSelect) {
     clearSearchArea,
     renderGpxSections,
     clearGpxLayers,
+    renderTrailOverlay,
+    clearTrailOverlay,
     renderAttractions,
     highlightAttraction,
     map,

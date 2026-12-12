@@ -50,6 +50,7 @@ class DiscoveryService:
         include_shelters: bool = False,
         include_water: bool = False,
         include_bike_repair: bool = False,
+        include_trails: bool = True,
         opentripmap_api_key: str | None = None,
         bypass_cache: bool = False,
     ) -> DiscoveryResponse:
@@ -62,6 +63,7 @@ class DiscoveryService:
             include_shelters,
             include_water,
             include_bike_repair,
+            include_trails,
         )
         if not bypass_cache and not opentripmap_api_key:
             cached_payload = self.cache.get(cache_key)
@@ -82,6 +84,7 @@ class DiscoveryService:
                         include_shelters=include_shelters,
                         include_water=include_water,
                         include_bike_repair=include_bike_repair,
+                        include_trails=include_trails,
                         opentripmap_api_key=opentripmap_api_key,
                     )
                     for provider in self.providers
@@ -143,7 +146,11 @@ class DiscoveryService:
             category_counts=category_counts,
         )
 
-        if not opentripmap_api_key and attractions:
+        primary_error = any(
+            s.name in {"osm", "wikidata", "wikipedia", "unesco"} and s.status == "error"
+            for s in statuses
+        )
+        if not opentripmap_api_key and attractions and not primary_error:
             self.cache.set(
                 cache_key,
                 response.model_dump(mode="json"),

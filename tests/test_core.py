@@ -9,6 +9,7 @@ from app.core.deduplicator import deduplicate_places, normalize_name
 from app.core.geo import (
     haversine_km,
     parse_coordinates_text,
+    parse_wkt_lines,
     parse_wkt_point,
     ring_sample_points,
 )
@@ -37,6 +38,13 @@ def test_geo_helpers():
     assert parse_coordinates_text("13.1631 S 72.5450 W") == (-13.1631, -72.5450)
     assert parse_coordinates_text("95.0, 19.0") is None
     assert parse_coordinates_text("Hallstatt") is None
+
+    lines = parse_wkt_lines(
+        "GEOMETRYCOLLECTION(LINESTRING(18.8 47.7, 18.9 47.8, 19.0 47.85))"
+    )
+    assert len(lines) == 1
+    assert lines[0][0] == [47.7, 18.8]
+    assert lines[0][-1] == [47.85, 19.0]
 
 
 def test_osm_classification_and_noise_rejection():

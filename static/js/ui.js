@@ -1,7 +1,51 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=15";
-import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=15";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=16";
+import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=16";
+
+const BLAZE_COLORS = {
+  red: "#ef4444",
+  blue: "#3b82f6",
+  green: "#22c55e",
+  yellow: "#eab308",
+  orange: "#f97316",
+  black: "#1e293b",
+  white: "#f8fafc",
+  purple: "#a855f7",
+  brown: "#92400e",
+};
+
+function renderTrailBlazeBadge(osmcSymbol, lang) {
+  if (!osmcSymbol) return "";
+  const parts = String(osmcSymbol).split(":");
+  const fgColor = BLAZE_COLORS[(parts[0] || "").toLowerCase()] || "#38bdf8";
+  const bgColor = BLAZE_COLORS[(parts[1] || "white").toLowerCase()] || "#f8fafc";
+  const shapeRaw = (parts[2] || "bar").toLowerCase();
+  const shapeLabel = shapeRaw.replace(/_/g, " ");
+
+  let shapeSvg = `<rect x="2" y="5" width="16" height="4" fill="${fgColor}" />`;
+  if (shapeRaw.includes("stripe") || shapeRaw.includes("vertical")) {
+    shapeSvg = `<rect x="8" y="2" width="4" height="10" fill="${fgColor}" />`;
+  } else if (shapeRaw.includes("dot") || shapeRaw.includes("circle")) {
+    shapeSvg = `<circle cx="10" cy="7" r="3.8" fill="${fgColor}" />`;
+  } else if (shapeRaw.includes("cross")) {
+    shapeSvg = `<path d="M8 2h4v3h5v4h-5v3H8V9H3V5h5z" fill="${fgColor}" />`;
+  } else if (shapeRaw.includes("triangle")) {
+    shapeSvg = `<polygon points="10,2 16,12 4,12" fill="${fgColor}" />`;
+  } else if (shapeRaw.includes("rectangle") || shapeRaw.includes("frame")) {
+    shapeSvg = `<rect x="4" y="3" width="12" height="8" fill="none" stroke="${fgColor}" stroke-width="2" />`;
+  } else if (shapeRaw.includes("L") || shapeRaw.includes("turn")) {
+    shapeSvg = `<path d="M5 3h4v6h6v3H5z" fill="${fgColor}" />`;
+  }
+
+  return `<span class="badge badge-blaze" title="${escapeHtml(t(lang, "blazeLabel"))}: ${escapeHtml(osmcSymbol)}">
+    <svg class="blaze-svg" viewBox="0 0 20 14" width="18" height="12" aria-hidden="true">
+      <rect x="0.5" y="0.5" width="19" height="13" rx="2" fill="${bgColor}" stroke="#64748b" stroke-width="1" />
+      ${shapeSvg}
+    </svg>
+    <span>${escapeHtml(shapeLabel)}</span>
+  </span>`;
+}
 
 const CAT_KEY_TO_I18N = {
   nature: "catNature",
@@ -42,6 +86,7 @@ export function renderResultsList(
     const subLabel = translateSubcategory(lang, attr.subcategory, attr.subcategory_label);
     const distLabel = formatDistance(attr.distance_km, units);
     const desc = attr.short_description || attr.description || "";
+    const blazeBadge = renderTrailBlazeBadge(attr.tags && attr.tags.osmc_symbol, lang);
 
     card.innerHTML = `
       ${thumbHtml}
@@ -53,6 +98,7 @@ export function renderResultsList(
         <div class="place-badges">
           <span class="badge badge-${attr.category}">${escapeHtml(subLabel)}</span>
           ${unescoBadge}
+          ${blazeBadge}
         </div>
         ${desc ? `<p class="place-desc">${escapeHtml(desc)}</p>` : ""}
       </div>
@@ -74,7 +120,7 @@ export function renderDetailPanel(
   panelEl,
   contentEl,
   attr,
-  { lang = "en", units = "metric", isRouteMode = false } = {}
+  { lang = "en", units = "metric", isRouteMode = false, activeTrailOsmId = null, onToggleTrail = null } = {}
 ) {
   if (!attr) {
     panelEl.classList.add("hidden");
@@ -143,17 +189,33 @@ export function renderDetailPanel(
       ? `<p class="img-credit">Photo: ${escapeHtml(attr.image_attribution || "Wikimedia Commons")}${attr.image_license ? ` (${escapeHtml(attr.image_license)})` : ""}</p>`
       : "";
 
+  const isTrail = Boolean(attr.tags && attr.tags.is_trail === "1" && attr.tags.osm_id);
+  const trailBlazeHtml = renderTrailBlazeBadge(attr.tags && attr.tags.osmc_symbol, lang);
+  const isTrailShown = isTrail && activeTrailOsmId === attr.tags.osm_id;
+  const trailHtml = isTrail
+    ? `<div class="trail-box">
+        <h3>${escapeHtml(t(lang, "trailSectionTitle"))}</h3>
+        <p class="trail-notice">${escapeHtml(t(lang, "trailCenterNotice"))}</p>
+        <button type="button" class="hud-btn trail-dl-btn${isTrailShown ? " active" : ""}" id="btn-load-trail">
+          ${escapeHtml(t(lang, isTrailShown ? "trailHideBtn" : "trailDownloadBtn"))}
+        </button>
+        <p class="trail-warn" id="trail-status-msg">${escapeHtml(t(lang, "trailDownloadWarn"))}</p>
+      </div>`
+    : "";
+
   contentEl.innerHTML = `
     ${heroHtml}
     <div class="detail-body">
       <div class="place-badges">
         <span class="badge badge-${attr.category}">${escapeHtml(subLabel)}</span>
         ${attr.is_unesco ? '<span class="badge badge-unesco">UNESCO World Heritage</span>' : ""}
+        ${trailBlazeHtml}
         ${attr.sources.map((s) => `<span class="badge">${escapeHtml(s.toUpperCase())}</span>`).join("")}
       </div>
       <h2 class="detail-title">${escapeHtml(attr.name)}</h2>
       <div class="detail-facts">${facts.join("")}</div>
       <p class="detail-desc">${escapeHtml(attr.description || attr.short_description || t(lang, "noDescFallback"))}</p>
+      ${trailHtml}
 
       <div class="nav-section">
         <h3>${escapeHtml(t(lang, "navigateTitle"))}</h3>
@@ -199,6 +261,13 @@ export function renderDetailPanel(
       } catch {
         window.prompt("Copy this AI prompt:", aiPrompt);
       }
+    });
+  }
+
+  const trailBtn = contentEl.querySelector("#btn-load-trail");
+  if (trailBtn && onToggleTrail && isTrail) {
+    trailBtn.addEventListener("click", () => {
+      onToggleTrail(attr.tags.osm_id, trailBtn, contentEl.querySelector("#trail-status-msg"));
     });
   }
 

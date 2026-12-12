@@ -44,6 +44,25 @@ def test_discover_validation_bounds():
     client = TestClient(app)
     assert client.get("/api/discover?lat=95&lon=19&radius_km=10").status_code == 422
     assert client.get("/api/discover?lat=47&lon=19&radius_km=100").status_code == 422
+    assert client.get("/api/osm/trail-geometry?osm_id=bad").status_code == 422
+
+
+def test_trail_geometry_mocked(monkeypatch, tmp_path):
+    import app.main as main_mod
+
+    monkeypatch.setattr(main_mod, "cache", SQLiteCache(tmp_path / "trail_cache.db"))
+
+    async def fake_wkt(client, osm_id):
+        return "LINESTRING(18.8 47.7, 18.9 47.75)"
+
+    monkeypatch.setattr(main_mod, "fetch_trail_wkt", fake_wkt)
+    client = TestClient(app)
+    res = client.get("/api/osm/trail-geometry?osm_id=relation/102416")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["osm_id"] == "relation/102416"
+    assert body["point_count"] == 2
+    assert body["lines"][0][0] == [47.7, 18.8]
 
 
 def test_discover_pipeline_mocked(monkeypatch, tmp_path):

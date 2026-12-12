@@ -25,7 +25,7 @@
     href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=14" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=16" />
 </head>
 <body>
   <div id="app">
@@ -251,7 +251,7 @@
             <option value="score" data-i18n="sortTop">Top Rated</option>
             <option value="distance" data-i18n="sortNearest">Nearest</option>
           </select>
-          <button type="button" class="mini-toggle" id="btn-unesco-only" data-i18n="topToggle">Top</button>
+          <button type="button" class="mini-toggle" id="btn-unesco-only" data-i18n="topToggle">Highlights</button>
         </div>
       </div>
 
@@ -262,6 +262,16 @@
       </div>
 
       <div class="results-list" id="results-list"></div>
+
+      <div class="sidebar-footer">
+        <button type="button" class="add-osm-btn" id="btn-add-osm">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 8v8M8 12h8"></path>
+          </svg>
+          <span data-i18n="addOsmBtn">Missing a place? Add on OSM</span>
+        </button>
+      </div>
     </aside>
 
     <!-- Floating Re-open Button when sidebar collapsed -->
@@ -341,10 +351,49 @@
         </div>
       </div>
     </div>
+    <!-- Add Missing Place on OpenStreetMap Modal -->
+    <div class="modal-backdrop hidden" id="osm-add-modal" role="dialog" aria-modal="true" aria-labelledby="osm-modal-title">
+      <div class="hud-frame modal-card">
+        <div class="modal-header">
+          <div>
+            <span class="eyebrow">OPENSTREETMAP</span>
+            <h3 id="osm-modal-title" data-i18n="addOsmTitle">Add Missing Place on OpenStreetMap</h3>
+          </div>
+          <button type="button" class="modal-close" id="btn-close-osm-modal" aria-label="Close modal">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-intro" data-i18n="addOsmNotice">
+            You are leaving Attraction Circle to add this place on OpenStreetMap (a separate platform requiring a free OSM account). Once accepted by OpenStreetMap and synced, the place will become discoverable on Attraction Circle.
+          </p>
+          <div class="osm-tags-box">
+            <strong data-i18n="addOsmTagsTitle">Helpful OpenStreetMap tags recognized here:</strong>
+            <div class="osm-tag-chips">
+              <code>tourism=viewpoint</code>
+              <code>natural=waterfall</code>
+              <code>historic=ruins</code>
+              <code>amenity=shelter</code>
+              <code>amenity=drinking_water</code>
+              <code>route=hiking</code>
+            </div>
+          </div>
+          <p class="osm-coords-line" id="osm-modal-coords"></p>
+          <div class="osm-modal-actions">
+            <a
+              class="hud-btn nav-btn primary"
+              id="osm-editor-link"
+              href="https://www.openstreetmap.org/edit"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="addOsmOpenBtn"
+            >Open OpenStreetMap Editor</a>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
-  <script type="module" src="/static/js/app.js?v=15"></script>
+  <script type="module" src="/static/js/app.js?v=16"></script>
 </body>
 </html>

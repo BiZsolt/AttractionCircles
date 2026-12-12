@@ -5,23 +5,23 @@ import {
   parseGpxText,
   sampleCirclesAlongSection,
   splitTrackIntoSections,
-} from "./gpx.js?v=15";
+} from "./gpx.js?v=16";
 import {
   RADIUS_PRESETS,
   countryCodeToLang,
   detectInitialLanguage,
   formatDistance,
   t,
-} from "./i18n.js?v=15";
-import { createMapController, escapeHtml } from "./map.js?v=15";
+} from "./i18n.js?v=16";
+import { createMapController, escapeHtml } from "./map.js?v=16";
 import {
   getAllPoiTypesSet,
   getBackendFlagsFromSelection,
   getDefaultSightseeingSet,
   getTreeSummaryText,
   renderPoiTree,
-} from "./poiTree.js?v=15";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=15";
+} from "./poiTree.js?v=16";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=16";
 
 function loadInitialPoiSelection() {
   try {
@@ -53,12 +53,14 @@ const state = {
     includeWater: false,
     includeBikeRepair: false,
     includeBiodiversity: false,
+    includeTrails: true,
   },
   sortBy: "score",
   topOnly: false,
   attractions: [],
   sources: [],
   selectedId: null,
+  activeTrailOsmId: null,
   abortCtrl: null,
   refetchTimer: null,
   // GPX Route mode state
@@ -121,6 +123,11 @@ const el = {
   sourcesStatusList: document.getElementById("sources-status-list"),
   otmKeyInput: document.getElementById("otm-key-input"),
   btnSaveOtm: document.getElementById("btn-save-otm"),
+  btnAddOsm: document.getElementById("btn-add-osm"),
+  osmAddModal: document.getElementById("osm-add-modal"),
+  btnCloseOsmModal: document.getElementById("btn-close-osm-modal"),
+  osmModalCoords: document.getElementById("osm-modal-coords"),
+  osmEditorLink: document.getElementById("osm-editor-link"),
 };
 
 const mapCtrl = createMapController("map", (lat, lon, opts) => {
@@ -205,14 +212,11 @@ function handlePoiSelectionChanged() {
   localStorage.setItem("ac_poi_types", JSON.stringify([...state.selectedPoiTypes]));
   const nextFlags = getBackendFlagsFromSelection(state.selectedPoiTypes);
   const needsRefetch =
-    (nextFlags.includeShelters && !state.backendFlags.includeShelters) ||
-    (nextFlags.includeWater && !state.backendFlags.includeWater) ||
-    (nextFlags.includeBikeRepair && !state.backendFlags.includeBikeRepair) ||
-    (nextFlags.includeBiodiversity && !state.backendFlags.includeBiodiversity) ||
     nextFlags.includeShelters !== state.backendFlags.includeShelters ||
     nextFlags.includeWater !== state.backendFlags.includeWater ||
     nextFlags.includeBikeRepair !== state.backendFlags.includeBikeRepair ||
-    nextFlags.includeBiodiversity !== state.backendFlags.includeBiodiversity;
+    nextFlags.includeBiodiversity !== state.backendFlags.includeBiodiversity ||
+    nextFlags.includeTrails !== state.backendFlags.includeTrails;
 
   state.backendFlags = nextFlags;
   refreshPoiTreeUI();
@@ -232,6 +236,7 @@ function applyTranslations() {
   el.gotoInput.placeholder = t(state.lang, "gotoPlaceholder");
   el.gotoSubmit.textContent = t(state.lang, "go");
   el.btnKofiTop.title = t(state.lang, "buyCoffeeFull");
+  el.btnUnescoOnly.title = t(state.lang, "topToggleTitle");
   el.otmKeyInput.placeholder = t(state.lang, "otmPlaceholder");
 
   document.querySelectorAll("[data-i18n]").forEach((node) => {
@@ -252,6 +257,8 @@ function applyTranslations() {
         lang: state.lang,
         units: state.units,
         isRouteMode: Boolean(state.gpxTrack),
+        activeTrailOsmId: state.activeTrailOsmId,
+        onToggleTrail: handleToggleTrail,
       });
     }
   }
@@ -295,6 +302,7 @@ function buildDiscoverParams(lat, lon, radiusKm) {
     include_shelters: String(state.backendFlags.includeShelters),
     include_water: String(state.backendFlags.includeWater),
     include_bike_repair: String(state.backendFlags.includeBikeRepair),
+    include_trails: String(state.backendFlags.includeTrails),
   });
 }
 
@@ -309,6 +317,8 @@ function selectPoint(lat, lon, { pan = true, fitBounds = false } = {}) {
   state.lat = lat;
   state.lon = lon;
   state.selectedId = null;
+  state.activeTrailOsmId = null;
+  mapCtrl.clearTrailOverlay();
 
   el.sidebar.classList.remove("collapsed");
   el.reopenBtn.classList.add("hidden");
@@ -416,6 +426,8 @@ async function selectGpxSection(idx, { fitAll = false } = {}) {
   if (!state.gpxSections.length) return;
   state.activeSectionIdx = idx;
   state.selectedId = null;
+  state.activeTrailOsmId = null;
+  mapCtrl.clearTrailOverlay();
   renderDetailPanel(el.detailPanel, el.detailContent, null);
   renderGpxSectionPills();
 
@@ -530,6 +542,40 @@ function applyFiltersAndRender() {
   updateStatusSummary(false);
 }
 
+async function handleToggleTrail(osmId, btnEl, statusEl) {
+  if (state.activeTrailOsmId === osmId) {
+    state.activeTrailOsmId = null;
+    mapCtrl.clearTrailOverlay();
+    btnEl.textContent = t(state.lang, "trailDownloadBtn");
+    btnEl.classList.remove("active");
+    if (statusEl) statusEl.textContent = t(state.lang, "trailDownloadWarn");
+    return;
+  }
+
+  btnEl.disabled = true;
+  if (statusEl) statusEl.textContent = t(state.lang, "trailLoading");
+  try {
+    const res = await fetch(`/api/osm/trail-geometry?osm_id=${encodeURIComponent(osmId)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.lines || !data.lines.length) {
+      if (statusEl) statusEl.textContent = t(state.lang, "trailUnavailable");
+      return;
+    }
+    state.activeTrailOsmId = osmId;
+    mapCtrl.renderTrailOverlay(data.lines);
+    btnEl.textContent = t(state.lang, "trailHideBtn");
+    btnEl.classList.add("active");
+    if (statusEl) {
+      statusEl.textContent = t(state.lang, "trailLoaded", { pts: data.point_count || 0 });
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `${t(state.lang, "trailUnavailable")} (${err.message})`;
+  } finally {
+    btnEl.disabled = false;
+  }
+}
+
 function handleSelectAttraction(attr) {
   state.selectedId = attr.id;
   closeMobileControls();
@@ -540,6 +586,8 @@ function handleSelectAttraction(attr) {
     lang: state.lang,
     units: state.units,
     isRouteMode: Boolean(state.gpxTrack),
+    activeTrailOsmId: state.activeTrailOsmId,
+    onToggleTrail: handleToggleTrail,
   });
   applyFiltersAndRender();
 }
@@ -778,6 +826,8 @@ function setUnitSystem(unit) {
         lang: state.lang,
         units: state.units,
         isRouteMode: Boolean(state.gpxTrack),
+        activeTrailOsmId: state.activeTrailOsmId,
+        onToggleTrail: handleToggleTrail,
       });
     }
   }
@@ -892,6 +942,31 @@ el.btnSaveOtm.addEventListener("click", () => {
   else localStorage.removeItem("otm_api_key");
   el.sourcesModal.classList.add("hidden");
   refreshActiveQuery();
+});
+
+// Add missing place on OpenStreetMap modal
+el.btnAddOsm.addEventListener("click", () => {
+  closeSettingsPanel();
+  closeMobileControls();
+  const center =
+    state.lat !== null && state.lon !== null
+      ? { lat: state.lat, lon: state.lon }
+      : mapCtrl.map.getCenter();
+  const latStr = Number(center.lat).toFixed(5);
+  const lonStr = Number(center.lng !== undefined ? center.lng : center.lon).toFixed(5);
+  el.osmModalCoords.textContent = `Target coordinates: ${latStr}, ${lonStr}`;
+  el.osmEditorLink.href = `https://www.openstreetmap.org/edit?lat=${latStr}&lon=${lonStr}#map=17/${latStr}/${lonStr}`;
+  el.osmAddModal.classList.remove("hidden");
+});
+
+el.btnCloseOsmModal.addEventListener("click", () => {
+  el.osmAddModal.classList.add("hidden");
+});
+
+el.osmAddModal.addEventListener("click", (e) => {
+  if (e.target === el.osmAddModal) {
+    el.osmAddModal.classList.add("hidden");
+  }
 });
 
 // Initialize localized UI on startup

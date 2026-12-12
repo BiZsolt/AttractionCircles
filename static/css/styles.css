@@ -1111,6 +1111,115 @@ html, body, #app {
 .badge-recreation { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
 .badge-utilities { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
 .badge-unesco { background: rgba(250, 204, 21, 0.18); border-color: rgba(250, 204, 21, 0.7); color: #fde047; }
+.badge-blaze {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(212, 185, 141, 0.45);
+  color: var(--text-primary);
+}
+.blaze-svg { display: block; flex-shrink: 0; }
+
+.sidebar-footer {
+  padding: 8px 10px 10px;
+  border-top: 1px solid rgba(168, 141, 101, 0.24);
+  background: rgba(11, 28, 35, 0.72);
+}
+
+.add-osm-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--brass-dim);
+  background: rgba(168, 141, 101, 0.08);
+  color: var(--brass-bright);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.add-osm-btn:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: rgba(92, 242, 228, 0.1);
+}
+
+.trail-box {
+  margin: 12px 0;
+  padding: 11px 12px;
+  background: var(--bg-input);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-md);
+}
+
+.trail-box h3 {
+  margin: 0 0 6px;
+  font-size: 0.69rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--recreation);
+}
+
+.trail-notice {
+  margin: 0 0 9px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.trail-dl-btn {
+  width: 100%;
+  font-size: 0.77rem;
+}
+
+.trail-warn {
+  margin: 7px 0 0;
+  font-size: 0.7rem;
+  color: #fcd34d;
+  line-height: 1.35;
+}
+
+.osm-tags-box {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid rgba(168, 141, 101, 0.32);
+  border-radius: var(--radius-md);
+  font-size: 0.76rem;
+}
+
+.osm-tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.osm-tag-chips code {
+  font-size: 0.72rem;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(92, 242, 228, 0.1);
+  border: 1px solid rgba(92, 242, 228, 0.3);
+  color: var(--cyan);
+}
+
+.osm-coords-line {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.osm-modal-actions {
+  margin-top: 12px;
+}
 
 .place-desc {
   margin: 5px 0 0;

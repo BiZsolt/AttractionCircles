@@ -178,6 +178,70 @@ SELECT ?osm ?name ?tourism ?amenity ?shelter_type ?man_made ?shop ?natural ?drin
 LIMIT {limit}"""
 
 
+def _build_qlever_trails_query(lat: float, lon: float, radius_km: float, limit: int = 80) -> str:
+    """Build a lightweight QLever query for local/regional marked hiking and cycling trails."""
+    poly_wkt = _bbox_wkt(lat, lon, radius_km)
+    return f"""PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+
+SELECT DISTINCT ?osm ?name ?route ?osmc ?network ?sac ?distTag (geof:centroid(?geom) AS ?pt) WHERE {{
+  ?osm geo:hasGeometry/geo:asWKT ?geom .
+  FILTER(geof:sfIntersects(?geom, "{poly_wkt}"^^geo:wktLiteral))
+  ?osm osmkey:route ?route .
+  VALUES ?route {{ "hiking" "foot" "bicycle" "mtb" }}
+  ?osm osmkey:name ?name .
+  OPTIONAL {{ ?osm osmkey:network ?network }}
+  FILTER(!BOUND(?network) || ?network IN ("lwn", "rwn", "lcn", "rcn"))
+  OPTIONAL {{ ?osm <https://www.openstreetmap.org/wiki/Key:osmc:symbol> ?osmc }}
+  OPTIONAL {{ ?osm osmkey:sac_scale ?sac }}
+  OPTIONAL {{ ?osm osmkey:distance ?distTag }}
+}}
+LIMIT {limit}"""
+
+
+async def fetch_trail_wkt(client: httpx.AsyncClient, osm_id: str) -> str:
+    """Fetch the full WKT geometry of a single OSM trail relation/way from QLever."""
+    uri = f"https://www.openstreetmap.org/{osm_id.strip('/')}"
+    query = f"""PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+SELECT ?geom WHERE {{
+  <{uri}> geo:hasGeometry/geo:asWKT ?geom .
+}}
+LIMIT 1"""
+    payload = await get_json_with_retry(
+        client,
+        settings.qlever_osm_url,
+        data={"query": query},
+        headers={"User-Agent": settings.user_agent, "Accept": "application/sparql-results+json"},
+        method="POST",
+        timeout=20.0,
+        retries=0,
+    )
+    bindings = payload.get("results", {}).get("bindings", [])
+    if not bindings:
+        return ""
+    return bindings[0].get("geom", {}).get("value", "")
+
+
+def _format_trail_description(tags: dict[str, str]) -> str:
+    """Build a concise summary for a marked local/regional trail."""
+    net_map = {
+        "lwn": "Local hiking trail",
+        "rwn": "Regional hiking trail",
+        "lcn": "Local cycling route",
+        "rcn": "Regional cycling route",
+    }
+    parts: list[str] = []
+    net = tags.get("trail_network", "").lower()
+    if net in net_map:
+        parts.append(net_map[net])
+    if tags.get("trail_distance"):
+        parts.append(f"Length: {tags['trail_distance']}")
+    if tags.get("sac_scale"):
+        parts.append(f"Grade: {tags['sac_scale'].replace('_', ' ')}")
+    return " · ".join(parts)
+
+
 def _fallback_utility_name(subcat: str, tags: dict[str, str]) -> str:
     """Generate a clear display name when an OSM shelter/water/repair node is unnamed."""
     if subcat == "shelter_cabin":
@@ -244,6 +308,7 @@ class OpenStreetMapProvider(BaseProvider):
         include_shelters = bool(options.get("include_shelters", False))
         include_water = bool(options.get("include_water", False))
         include_bike_repair = bool(options.get("include_bike_repair", False))
+        include_trails = bool(options.get("include_trails", True))
         has_utilities = include_shelters or include_water or include_bike_repair
 
         # Use configured private/custom Overpass endpoints first if provided
@@ -275,6 +340,7 @@ class OpenStreetMapProvider(BaseProvider):
         # Primary production-friendly global OSM endpoint: QLever OSM Planet
         try:
             places = await self._fetch_qlever(client, lat, lon, radius_km, headers)
+            seen_ids = {p.source_id for p in places}
             if has_utilities:
                 util_places = await self._fetch_qlever_utilities(
                     client,
@@ -286,10 +352,21 @@ class OpenStreetMapProvider(BaseProvider):
                     include_water=include_water,
                     include_bike_repair=include_bike_repair,
                 )
-                seen_ids = {p.source_id for p in places}
                 for u in util_places:
                     if u.source_id not in seen_ids:
+                        seen_ids.add(u.source_id)
                         places.append(u)
+            if include_trails:
+                try:
+                    trail_places = await self._fetch_qlever_trails(
+                        client, lat, lon, radius_km, headers
+                    )
+                    for tr in trail_places:
+                        if tr.source_id not in seen_ids:
+                            seen_ids.add(tr.source_id)
+                            places.append(tr)
+                except Exception:
+                    pass
             return ProviderResult(
                 places=places,
                 status=SourceStatus(
@@ -425,6 +502,85 @@ class OpenStreetMapProvider(BaseProvider):
                     elevation_m=safe_float(row.get("ele", {}).get("value")),
                     heritage_status=tags.get("heritage"),
                     is_unesco=(subcat == "unesco_heritage"),
+                    tags=tags,
+                )
+            )
+        return places
+
+    async def _fetch_qlever_trails(
+        self,
+        client: httpx.AsyncClient,
+        lat: float,
+        lon: float,
+        radius_km: float,
+        headers: dict[str, str],
+    ) -> list[RawPlace]:
+        query = _build_qlever_trails_query(lat, lon, radius_km)
+        payload = await get_json_with_retry(
+            client,
+            settings.qlever_osm_url,
+            data={"query": query},
+            headers={**headers, "Accept": "application/sparql-results+json"},
+            method="POST",
+            timeout=10.0,
+            retries=0,
+        )
+        bindings = payload.get("results", {}).get("bindings", [])
+        seen_trails: set[str] = set()
+        places: list[RawPlace] = []
+
+        for row in bindings:
+            coords = parse_wkt_point(row.get("pt", {}).get("value", ""))
+            if not coords:
+                continue
+            p_lat, p_lon = coords
+            # Only include trails whose centroid falls within the search circle
+            if haversine_km(lat, lon, p_lat, p_lon) > radius_km:
+                continue
+
+            osm_uri = row.get("osm", {}).get("value", "")
+            short_id, osm_url = _osm_uri_to_id_and_url(osm_uri, p_lat, p_lon)
+            name = row.get("name", {}).get("value", "").strip()
+            if not short_id or not name:
+                continue
+            dedup_key = f"{short_id}:{name}"
+            if dedup_key in seen_trails:
+                continue
+            seen_trails.add(dedup_key)
+
+            route_val = row.get("route", {}).get("value", "hiking")
+            subcat = classify_osm_tags({"route": route_val})
+            if not subcat:
+                continue
+            main_cat, _ = subcategory_info(subcat)
+
+            tags: dict[str, str] = {
+                "route": route_val,
+                "is_trail": "1",
+                "osm_id": short_id,
+            }
+            if row.get("osmc", {}).get("value"):
+                tags["osmc_symbol"] = row["osmc"]["value"]
+            if row.get("network", {}).get("value"):
+                tags["trail_network"] = row["network"]["value"]
+            if row.get("distTag", {}).get("value"):
+                tags["trail_distance"] = row["distTag"]["value"]
+            if row.get("sac", {}).get("value"):
+                tags["sac_scale"] = row["sac"]["value"]
+
+            desc = _format_trail_description(tags)
+            places.append(
+                RawPlace(
+                    source="osm",
+                    source_id=short_id,
+                    name=name,
+                    lat=p_lat,
+                    lon=p_lon,
+                    category=main_cat,
+                    subcategory=subcat,
+                    description=desc,
+                    short_description=desc,
+                    source_url=osm_url,
                     tags=tags,
                 )
             )

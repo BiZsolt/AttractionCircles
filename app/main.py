@@ -19,9 +19,10 @@ mimetypes.add_type("image/x-icon", ".ico")
 from app.cache import SQLiteCache
 from app.config import settings
 from app.core.categories import SUBCATEGORY_META
-from app.core.geo import parse_coordinates_text
+from app.core.geo import parse_coordinates_text, parse_wkt_lines
 from app.models import DiscoveryResponse, GeocodeResponse, GeocodeResult, MainCategory
 from app.providers.base import get_json_with_retry
+from app.providers.osm import fetch_trail_wkt
 from app.providers.registry import DiscoveryService
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -238,6 +239,10 @@ async def discover_attractions(
         default=False,
         description="Include public bicycle repair stations and bike shops",
     ),
+    include_trails: bool = Query(
+        default=True,
+        description="Include local and regional marked hiking/cycling trails whose center lies within radius",
+    ),
     bypass_cache: bool = Query(default=False, description="Force live refresh"),
     x_opentripmap_key: str | None = Header(default=None),
 ) -> DiscoveryResponse:
@@ -250,6 +255,30 @@ async def discover_attractions(
         include_shelters=include_shelters,
         include_water=include_water,
         include_bike_repair=include_bike_repair,
+        include_trails=include_trails,
         opentripmap_api_key=x_opentripmap_key,
         bypass_cache=bypass_cache,
     )
+
+
+@app.get("/api/osm/trail-geometry")
+async def get_trail_geometry(
+    osm_id: str = Query(..., pattern=r"^(relation|way)/\d+$", description="OSM relation or way ID"),
+) -> dict[str, Any]:
+    """Fetch full trail geometry from OSM (QLever) on explicit user request."""
+    cache_key = f"trail_geom:{osm_id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        wkt = await fetch_trail_wkt(client, osm_id)
+    lines = parse_wkt_lines(wkt) if wkt else []
+    payload = {
+        "osm_id": osm_id,
+        "lines": lines,
+        "point_count": sum(len(seg) for seg in lines),
+    }
+    if lines:
+        cache.set(cache_key, payload, 7 * 24 * 3600)
+    return payload

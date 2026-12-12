@@ -135,3 +135,22 @@ def test_deduplication_merges_by_qid_and_spatial_name():
     ranked = rank_and_filter_attractions(merged)
     assert len(ranked) == 1
     assert ranked[0].score >= 60.0
+
+
+def test_qlever_utility_query_binds_classifying_variables():
+    from app.providers.osm import _build_qlever_utility_query
+
+    q_shelter = _build_qlever_utility_query(
+        46.9753, 17.5083, 10.0, include_shelters=True, include_water=False, include_bike_repair=False
+    )
+    assert "osmkey:amenity ?amenity" in q_shelter
+    assert '"shelter"' in q_shelter
+    assert "osmkey:tourism ?tourism" in q_shelter
+
+    q_all = _build_qlever_utility_query(
+        46.9753, 17.5083, 10.0, include_shelters=True, include_water=True, include_bike_repair=True
+    )
+    assert "osmkey:amenity ?amenity" in q_all
+    assert "osmkey:man_made ?man_made" in q_all
+    assert "osmkey:natural ?natural" in q_all
+    assert "osmkey:shop ?shop" in q_all

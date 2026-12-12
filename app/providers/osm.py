@@ -141,22 +141,20 @@ def _build_qlever_utility_query(
     """Build a QLever query for optional shelter, drinking water, and bike repair POIs."""
     poly_wkt = _bbox_wkt(lat, lon, radius_km)
     unions: list[str] = []
+    amenity_values: list[str] = []
+    # Bind queried key variables in SELECT so _fetch_qlever_utilities receives the classifying tags.
     if include_shelters:
-        unions.append(
-            '{ ?osm osmkey:amenity "shelter" }'
-            ' UNION { ?osm osmkey:tourism ?tourism . VALUES ?tourism { "wilderness_hut" "camp_site" } }'
-        )
+        amenity_values.append('"shelter"')
+        unions.append('{ ?osm osmkey:tourism ?tourism . VALUES ?tourism { "wilderness_hut" "camp_site" } }')
     if include_water:
-        unions.append(
-            '{ ?osm osmkey:amenity "drinking_water" }'
-            ' UNION { ?osm osmkey:man_made "water_tap" }'
-            ' UNION { ?osm osmkey:natural "spring" . ?osm osmkey:drinking_water "yes" }'
-        )
+        amenity_values.append('"drinking_water"')
+        unions.append('{ ?osm osmkey:man_made ?man_made . VALUES ?man_made { "water_tap" } }')
+        unions.append('{ ?osm osmkey:natural ?natural . VALUES ?natural { "spring" } . ?osm osmkey:drinking_water "yes" }')
     if include_bike_repair:
-        unions.append(
-            '{ ?osm osmkey:amenity "bicycle_repair_station" }'
-            ' UNION { ?osm osmkey:shop "bicycle" }'
-        )
+        amenity_values.append('"bicycle_repair_station"')
+        unions.append('{ ?osm osmkey:shop ?shop . VALUES ?shop { "bicycle" } }')
+    if amenity_values:
+        unions.insert(0, f'{{ ?osm osmkey:amenity ?amenity . VALUES ?amenity {{ {" ".join(amenity_values)} }} }}')
     union_block = " UNION ".join(unions)
     return f"""PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>

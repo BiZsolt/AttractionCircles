@@ -1111,6 +1111,12 @@ html, body, #app {
 .badge-recreation { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
 .badge-utilities { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
 .badge-unesco { background: rgba(250, 204, 21, 0.18); border-color: rgba(250, 204, 21, 0.7); color: #fde047; }
+.badge-source {
+  background: rgba(148, 163, 184, 0.11);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+  font-weight: 500;
+}
 .badge-blaze {
   display: inline-flex;
   align-items: center;

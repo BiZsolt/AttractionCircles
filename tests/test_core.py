@@ -177,3 +177,135 @@ def test_parse_wkt_lines_streaming_downsample_and_wikidata_compact():
     )
     assert info["sitelinks_count"] == 14
     assert info["enwiki_title"] == "Test Peak"
+
+
+def test_osm_refuges_deduplication_and_provenance():
+    raw = [
+        RawPlace(
+            source="osm",
+            source_id="node/100",
+            name="Backcountry Shelter",
+            lat=45.94110,
+            lon=6.80640,
+            category=MainCategory.UTILITIES,
+            subcategory="shelter_cabin",
+            source_url="https://www.openstreetmap.org/node/100",
+        ),
+        RawPlace(
+            source="refuges",
+            source_id="7479",
+            name="Le Vieux Chéppy",
+            lat=45.94125,
+            lon=6.80655,
+            category=MainCategory.UTILITIES,
+            subcategory="shelter_cabin",
+            description="Unstaffed Cabin · Capacity: 4 · Water <100m: yes",
+            short_description="Unstaffed Cabin · Capacity: 4 · Water <100m: yes",
+            source_url="https://www.refuges.info/point/7479",
+            elevation_m=1448.0,
+        ),
+        RawPlace(
+            source="osm",
+            source_id="node/200",
+            name="Cabane de Tour Rouge",
+            lat=45.90445,
+            lon=6.92459,
+            category=MainCategory.UTILITIES,
+            subcategory="shelter_cabin",
+            source_url="https://www.openstreetmap.org/node/200",
+        ),
+        RawPlace(
+            source="refuges",
+            source_id="378",
+            name="Bivouac de la Tour-Rouge",
+            lat=45.90520,
+            lon=6.92510,
+            category=MainCategory.UTILITIES,
+            subcategory="shelter_cabin",
+            description="Unstaffed Cabin · Capacity: 8 · Blankets: yes",
+            source_url="https://www.refuges.info/point/378",
+            elevation_m=2822.0,
+        ),
+    ]
+
+    merged = deduplicate_places(raw, 45.92, 6.86, 15.0)
+    assert len(merged) == 2
+
+    cheppy = next(a for a in merged if "Chéppy" in a.name)
+    assert set(cheppy.sources) == {"osm", "refuges"}
+    assert cheppy.osm_url == "https://www.openstreetmap.org/node/100"
+    assert cheppy.refuges_url == "https://www.refuges.info/point/7479"
+
+    tour = next(a for a in merged if "Tour" in a.name)
+    assert set(tour.sources) == {"osm", "refuges"}
+    assert tour.refuges_url == "https://www.refuges.info/point/378"
+
+
+def test_refuges_provider_parses_and_skips_unusable(monkeypatch):
+    import asyncio
+    import httpx
+    from app.providers.refuges import RefugesInfoProvider
+
+    sample_geojson = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": 7479,
+                "geometry": {"type": "Point", "coordinates": [6.80641, 45.9411]},
+                "properties": {
+                    "id": 7479,
+                    "nom": "Le Vieux Chéppy",
+                    "type": {"id": 7, "valeur": "cabane non gardée"},
+                    "coord": {"alt": 1448},
+                    "etat": {"valeur": ""},
+                    "places": {"valeur": 4},
+                    "lien": "https://www.refuges.info/point/7479",
+                    "info_comp": {
+                        "eau": {"valeur": "Oui"},
+                        "poele": {"valeur": "Oui"},
+                        "cheminee": {"valeur": "Non"},
+                        "couvertures": {"valeur": "Non"},
+                        "manque_un_mur": {"valeur": "Non"},
+                    },
+                },
+            },
+            {
+                "type": "Feature",
+                "id": 9999,
+                "geometry": {"type": "Point", "coordinates": [6.81, 45.942]},
+                "properties": {
+                    "id": 9999,
+                    "nom": "Cabane Détruite",
+                    "type": {"id": 7, "valeur": "cabane non gardée"},
+                    "coord": {"alt": 1500},
+                    "etat": {"valeur": "Détruite"},
+                    "places": {"valeur": 0},
+                    "lien": "https://www.refuges.info/point/9999",
+                    "info_comp": {},
+                },
+            },
+        ],
+    }
+
+    async def fake_get_json(*args, **kwargs):
+        return sample_geojson
+
+    monkeypatch.setattr("app.providers.refuges.get_json_with_retry", fake_get_json)
+
+    async def run():
+        async with httpx.AsyncClient() as client:
+            return await RefugesInfoProvider().fetch(
+                client, 45.94, 6.80, 5.0, include_shelters=True, include_water=True
+            )
+
+    res = asyncio.run(run())
+    assert res.status is not None and res.status.status == "ok"
+    assert len(res.places) == 1
+    p = res.places[0]
+    assert p.source == "refuges"
+    assert p.subcategory == "shelter_cabin"
+    assert p.elevation_m == 1448.0
+    assert "Capacity: 4" in p.description
+    assert "Stove: yes" in p.description
+    assert "Water <100m: yes" in p.description

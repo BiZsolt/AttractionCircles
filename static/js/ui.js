@@ -1,7 +1,39 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=16";
-import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=16";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=17";
+import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=17";
+
+const SOURCE_SHORT_LABELS = {
+  osm: "OSM",
+  refuges: "Refuges.info",
+  wikidata: "Wikidata",
+  wikipedia: "Wikipedia",
+  unesco: "UNESCO",
+  commons: "Commons",
+  inaturalist: "iNaturalist",
+  opentripmap: "OpenTripMap",
+};
+
+const SOURCE_FULL_LABELS = {
+  osm: "OpenStreetMap",
+  refuges: "Refuges.info",
+  wikidata: "Wikidata",
+  wikipedia: "Wikipedia",
+  unesco: "UNESCO World Heritage",
+  commons: "Wikimedia Commons",
+  inaturalist: "iNaturalist",
+  opentripmap: "OpenTripMap",
+};
+
+function formatSourceShort(src) {
+  const key = String(src || "").toLowerCase();
+  return SOURCE_SHORT_LABELS[key] || key.toUpperCase();
+}
+
+function formatSourceFull(src) {
+  const key = String(src || "").toLowerCase();
+  return SOURCE_FULL_LABELS[key] || formatSourceShort(src);
+}
 
 const BLAZE_COLORS = {
   red: "#ef4444",
@@ -87,6 +119,9 @@ export function renderResultsList(
     const distLabel = formatDistance(attr.distance_km, units);
     const desc = attr.short_description || attr.description || "";
     const blazeBadge = renderTrailBlazeBadge(attr.tags && attr.tags.osmc_symbol, lang);
+    const sourceBadges = (attr.sources || [])
+      .map((s) => `<span class="badge badge-source" title="${escapeHtml(t(lang, "sourcesLabel"))}: ${escapeHtml(formatSourceFull(s))}">${escapeHtml(formatSourceShort(s))}</span>`)
+      .join("");
 
     card.innerHTML = `
       ${thumbHtml}
@@ -99,6 +134,7 @@ export function renderResultsList(
           <span class="badge badge-${attr.category}">${escapeHtml(subLabel)}</span>
           ${unescoBadge}
           ${blazeBadge}
+          ${sourceBadges}
         </div>
         ${desc ? `<p class="place-desc">${escapeHtml(desc)}</p>` : ""}
       </div>
@@ -149,6 +185,10 @@ export function renderDetailPanel(
   if (attr.heritage_status) {
     facts.push(`<span><strong>${escapeHtml(t(lang, "statusLabel"))}:</strong> ${escapeHtml(attr.heritage_status)}</span>`);
   }
+  const sourcesText = (attr.sources || []).map(formatSourceFull).join(" · ");
+  if (sourcesText) {
+    facts.push(`<span><strong>${escapeHtml(t(lang, "sourcesLabel"))}:</strong> ${escapeHtml(sourcesText)}</span>`);
+  }
 
   const lat = attr.lat.toFixed(6);
   const lon = attr.lon.toFixed(6);
@@ -169,6 +209,9 @@ export function renderDetailPanel(
   if (attr.osm_url) {
     extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.osm_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "openStreetMap"))}</a>`);
   }
+  if (attr.refuges_url) {
+    extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.refuges_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "refugesInfo"))}</a>`);
+  }
   if (attr.official_url) {
     extLinks.push(`<a class="ext-link" href="${escapeHtml(attr.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, "officialSite"))}</a>`);
   }
@@ -188,6 +231,9 @@ export function renderDetailPanel(
     attr.image_attribution || attr.image_license
       ? `<p class="img-credit">Photo: ${escapeHtml(attr.image_attribution || "Wikimedia Commons")}${attr.image_license ? ` (${escapeHtml(attr.image_license)})` : ""}</p>`
       : "";
+  const refugesCreditHtml = (attr.sources || []).includes("refuges")
+    ? '<p class="img-credit">Shelter/hut data: © Les contributeurs de Refuges.info (CC BY-SA 2.0)</p>'
+    : "";
 
   const isTrail = Boolean(attr.tags && attr.tags.is_trail === "1" && attr.tags.osm_id);
   const trailBlazeHtml = renderTrailBlazeBadge(attr.tags && attr.tags.osmc_symbol, lang);
@@ -210,7 +256,7 @@ export function renderDetailPanel(
         <span class="badge badge-${attr.category}">${escapeHtml(subLabel)}</span>
         ${attr.is_unesco ? '<span class="badge badge-unesco">UNESCO World Heritage</span>' : ""}
         ${trailBlazeHtml}
-        ${attr.sources.map((s) => `<span class="badge">${escapeHtml(s.toUpperCase())}</span>`).join("")}
+        ${(attr.sources || []).map((s) => `<span class="badge badge-source">${escapeHtml(formatSourceFull(s))}</span>`).join("")}
       </div>
       <h2 class="detail-title">${escapeHtml(attr.name)}</h2>
       <div class="detail-facts">${facts.join("")}</div>
@@ -244,6 +290,7 @@ export function renderDetailPanel(
       </div>
 
       ${attributionHtml}
+      ${refugesCreditHtml}
     </div>
   `;
 

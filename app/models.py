@@ -72,6 +72,7 @@ class Attraction(BaseModel):
     image_license: str | None = None
     official_url: str | None = None
     osm_url: str | None = None
+    refuges_url: str | None = None
     wikidata_url: str | None = None
     is_unesco: bool = False
     unesco_id: str | None = None

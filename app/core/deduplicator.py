@@ -40,6 +40,84 @@ _SUBCATEGORY_SPECIFICITY: dict[str, int] = {
     "cultural_landscape": 4,
 }
 
+_SHELTER_HUT_SUBCATS: set[str] = {"shelter_cabin", "mountain_hut", "camp_site"}
+_WATER_SUBCATS: set[str] = {"drinking_water", "spring"}
+_GENERIC_UTILITY_PREFIXES: tuple[str, ...] = (
+    "backcountry shelter",
+    "wilderness cabin",
+    "basic hut",
+    "weather shelter",
+    "lean to",
+    "picnic shelter",
+    "drinking water",
+    "natural spring (potable)",
+    "free / backcountry camp",
+)
+_MOUNTAIN_STOPWORDS: set[str] = {
+    "refuge",
+    "cabane",
+    "abri",
+    "bivouac",
+    "hut",
+    "shelter",
+    "cabin",
+    "gite",
+    "source",
+    "fontaine",
+    "point",
+    "eau",
+    "non",
+    "gardee",
+}
+
+
+def _is_generic_utility_name(name: str) -> bool:
+    low = name.strip().lower()
+    return any(low.startswith(pref) for pref in _GENERIC_UTILITY_PREFIXES)
+
+
+def _strip_mountain_words(norm_name: str) -> str:
+    toks = [t for t in norm_name.split() if t not in _MOUNTAIN_STOPWORDS]
+    return " ".join(toks)
+
+
+def _compatible_osm_refuges_subcats(sub_a: str, sub_b: str) -> bool:
+    if sub_a == sub_b:
+        return True
+    if sub_a in _SHELTER_HUT_SUBCATS and sub_b in _SHELTER_HUT_SUBCATS:
+        return True
+    if sub_a in _WATER_SUBCATS and sub_b in _WATER_SUBCATS:
+        return True
+    return False
+
+
+def _are_osm_refuges_duplicate(
+    place: RawPlace,
+    rep: RawPlace,
+    norm_place: str,
+    norm_rep: str,
+) -> bool:
+    """Detect same-hut/shelter/water duplicates between OSM and Refuges.info."""
+    if place.source == rep.source:
+        return False
+    if {place.source, rep.source} != {"osm", "refuges"}:
+        return False
+    if not _compatible_osm_refuges_subcats(place.subcategory, rep.subcategory):
+        return False
+    dist_km = haversine_km(place.lat, place.lon, rep.lat, rep.lon)
+    if dist_km <= 0.08:
+        return True
+    if dist_km <= 0.25:
+        if _names_match(norm_place, norm_rep):
+            return True
+        stripped_a = _strip_mountain_words(norm_place)
+        stripped_b = _strip_mountain_words(norm_rep)
+        if stripped_a and stripped_b and _names_match(stripped_a, stripped_b):
+            return True
+        if _is_generic_utility_name(place.name) or _is_generic_utility_name(rep.name):
+            return dist_km <= 0.12
+    return False
+
 
 def normalize_name(name: str) -> str:
     """Normalize an attraction name for accent-insensitive fuzzy matching."""
@@ -49,7 +127,7 @@ def normalize_name(name: str) -> str:
     tokens = [
         t
         for t in cleaned.split()
-        if t not in {"the", "of", "and", "in", "at", "de", "la", "le", "der", "die", "das"}
+        if t not in {"the", "of", "and", "in", "at", "de", "du", "des", "la", "le", "les", "sur", "der", "die", "das"}
     ]
     return " ".join(tokens)
 
@@ -72,17 +150,24 @@ def _names_match(norm_a: str, norm_b: str) -> bool:
 
 
 def _pick_better_coords(places: list[RawPlace]) -> tuple[float, float]:
-    """Prefer OSM or Wikidata coordinates over generalized Wikipedia/UNESCO centroids."""
-    priority = {"osm": 0, "wikidata": 1, "opentripmap": 2, "wikipedia": 3, "unesco": 4, "inaturalist": 5}
+    """Prefer OSM, Refuges.info, or Wikidata coordinates over generalized centroids."""
+    priority = {"osm": 0, "refuges": 1, "wikidata": 2, "opentripmap": 3, "wikipedia": 4, "unesco": 5, "inaturalist": 6}
     best = min(places, key=lambda p: priority.get(p.source, 9))
     return best.lat, best.lon
 
 
 def _merge_group(group: list[RawPlace], center_lat: float, center_lon: float) -> Attraction:
     """Merge a deduplicated list of RawPlace records into a single Attraction."""
-    # Prefer Wikidata/Wikipedia/UNESCO canonical English title if available
-    name_priority = {"unesco": 0, "wikidata": 1, "wikipedia": 2, "opentripmap": 3, "osm": 4, "inaturalist": 5}
-    best_name_rec = min(group, key=lambda p: (name_priority.get(p.source, 9), -len(p.name)))
+    # Prefer Wikidata/Wikipedia/UNESCO canonical title, and real names over generic OSM fallbacks
+    name_priority = {"unesco": 0, "wikidata": 1, "wikipedia": 2, "opentripmap": 3, "osm": 4, "refuges": 5, "inaturalist": 6}
+    best_name_rec = min(
+        group,
+        key=lambda p: (
+            1 if _is_generic_utility_name(p.name) else 0,
+            name_priority.get(p.source, 9),
+            -len(p.name),
+        ),
+    )
     name = best_name_rec.name
 
     lat, lon = _pick_better_coords(group)
@@ -112,6 +197,7 @@ def _merge_group(group: list[RawPlace], center_lat: float, center_lon: float) ->
     image_url = next((p.image_url for p in group if p.image_url), thumb_url)
     official_url = next((p.official_url for p in group if p.official_url), None)
     osm_url = next((p.source_url for p in group if p.source == "osm" and p.source_url), None)
+    refuges_url = next((p.source_url for p in group if p.source == "refuges" and p.source_url), None)
     wikidata_url = (
         f"https://www.wikidata.org/wiki/{wikidata_id}" if wikidata_id else None
     )
@@ -151,6 +237,7 @@ def _merge_group(group: list[RawPlace], center_lat: float, center_lon: float) ->
         image_license=next((p.image_license for p in group if p.image_license), None),
         official_url=official_url,
         osm_url=osm_url,
+        refuges_url=refuges_url,
         wikidata_url=wikidata_url,
         is_unesco=is_unesco,
         unesco_id=unesco_id,
@@ -189,13 +276,17 @@ def deduplicate_places(
             target_idx = wp_index[wp_key]
 
         norm_n = normalize_name(place.name)
-        if target_idx is None and norm_n:
+        if target_idx is None:
             spatial_threshold_km = 1.2 if (place.is_unesco or place.subcategory in {"forest_area", "lake", "mountain_peak"}) else 0.28
             for idx, existing_group in enumerate(groups):
                 rep = existing_group[0]
                 if (
-                    haversine_km(place.lat, place.lon, rep.lat, rep.lon) <= spatial_threshold_km
+                    norm_n
+                    and haversine_km(place.lat, place.lon, rep.lat, rep.lon) <= spatial_threshold_km
                     and _names_match(norm_n, norm_names[idx])
+                ) or any(
+                    _are_osm_refuges_duplicate(place, member, norm_n, normalize_name(member.name))
+                    for member in existing_group
                 ):
                     target_idx = idx
                     break

@@ -59,6 +59,7 @@ class Settings:
     opentripmap_api_url: str = "https://api.opentripmap.com/0.1/en/places"
     photon_geocode_url: str = "https://photon.komoot.io/api/"
     open_meteo_geocode_url: str = "https://geocoding-api.open-meteo.com/v1/search"
+    refuges_api_url: str = "https://www.refuges.info/api/bbox"
     cache_ttl_seconds: int = field(
         default_factory=lambda: int(os.environ.get("CACHE_TTL_SECONDS", "21600"))
     )

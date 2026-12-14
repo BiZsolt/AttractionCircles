@@ -5,23 +5,23 @@ import {
   parseGpxText,
   sampleCirclesAlongSection,
   splitTrackIntoSections,
-} from "./gpx.js?v=16";
+} from "./gpx.js?v=17";
 import {
   RADIUS_PRESETS,
   countryCodeToLang,
   detectInitialLanguage,
   formatDistance,
   t,
-} from "./i18n.js?v=16";
-import { createMapController, escapeHtml } from "./map.js?v=16";
+} from "./i18n.js?v=17";
+import { createMapController, escapeHtml } from "./map.js?v=17";
 import {
   getAllPoiTypesSet,
   getBackendFlagsFromSelection,
   getDefaultSightseeingSet,
   getTreeSummaryText,
   renderPoiTree,
-} from "./poiTree.js?v=16";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=16";
+} from "./poiTree.js?v=17";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=17";
 
 function loadInitialPoiSelection() {
   try {
@@ -313,6 +313,13 @@ function getDiscoverHeaders() {
   return headers;
 }
 
+function getActiveScanSourcesLabel() {
+  const names = ["OpenStreetMap", "Refuges.info", "Wikidata", "Wikipedia", "UNESCO"];
+  if (state.backendFlags.includeBiodiversity) names.push("iNaturalist");
+  if ((localStorage.getItem("otm_api_key") || "").trim()) names.push("OpenTripMap");
+  return names.join(", ");
+}
+
 function selectPoint(lat, lon, { pan = true, fitBounds = false } = {}) {
   state.lat = lat;
   state.lon = lon;
@@ -336,7 +343,9 @@ async function fetchAttractions() {
   }
   state.abortCtrl = new AbortController();
 
-  el.loadingText.textContent = t(state.lang, "scanningMsg");
+  el.loadingText.textContent = t(state.lang, "scanningSources", {
+    sources: getActiveScanSourcesLabel(),
+  });
   el.btnCancelScan.classList.add("hidden");
   el.loadingBar.classList.remove("hidden");
 
@@ -455,9 +464,10 @@ async function selectGpxSection(idx, { fitAll = false } = {}) {
   const worker = async () => {
     while (queue.length && !state.gpxCancelled) {
       const center = queue.shift();
-      el.loadingText.textContent = t(state.lang, "scanningSegment", {
+      el.loadingText.textContent = t(state.lang, "scanningSegmentSources", {
         i: Math.min(circles.length, completed + 1),
         n: circles.length,
+        sources: getActiveScanSourcesLabel(),
       });
       const params = buildDiscoverParams(center.lat, center.lon, state.radiusKm);
       const res = await fetch(`/api/discover?${params}`, {

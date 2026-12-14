@@ -21,6 +21,7 @@ from app.providers.commons import CommonsEnricher
 from app.providers.inaturalist import INaturalistProvider
 from app.providers.osm import OpenStreetMapProvider
 from app.providers.opentripmap import OpenTripMapProvider
+from app.providers.refuges import RefugesInfoProvider
 from app.providers.unesco import UnescoProvider
 from app.providers.wikidata import WikidataProvider, _commons_filepath_url
 from app.providers.wikipedia import WikipediaProvider
@@ -38,6 +39,7 @@ class DiscoveryService:
         ] = weakref.WeakKeyDictionary()
         self.providers: list[BaseProvider] = [
             OpenStreetMapProvider(),
+            RefugesInfoProvider(),
             self.wikidata,
             WikipediaProvider(),
             UnescoProvider(cache),

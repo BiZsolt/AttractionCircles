@@ -169,7 +169,7 @@ def make_cache_key(
     snap_lon = round(lon, 3)
     snap_r = round(radius_km, 1)
     return (
-        f"discover:{snap_lat}:{snap_lon}:{snap_r}"
+        f"discover:v2:{snap_lat}:{snap_lon}:{snap_r}"
         f":bio={int(include_biodiversity)}"
         f":sh={int(include_shelters)}"
         f":wt={int(include_water)}"

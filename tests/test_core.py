@@ -309,3 +309,46 @@ def test_refuges_provider_parses_and_skips_unusable(monkeypatch):
     assert "Capacity: 4" in p.description
     assert "Stove: yes" in p.description
     assert "Water <100m: yes" in p.description
+
+
+def test_wilderness_hut_keeps_shelter_cabin_and_mountain_hut_scores_above_cutoff():
+    raw = [
+        RawPlace(
+            source="osm",
+            source_id="node/1843185010",
+            name="Bivak pod Skuto na Malih podih",
+            lat=46.3588,
+            lon=14.5679,
+            category=MainCategory.UTILITIES,
+            subcategory="shelter_cabin",
+            source_url="https://www.openstreetmap.org/node/1843185010",
+        ),
+        RawPlace(
+            source="refuges",
+            source_id="6705",
+            name="Bivak pod Skuto",
+            lat=46.35885,
+            lon=14.56795,
+            category=MainCategory.UTILITIES,
+            subcategory="shelter_cabin",
+            description="Unstaffed Cabin · Capacity: 9 · Blankets: yes",
+            source_url="https://www.refuges.info/point/6705",
+        ),
+    ]
+    merged = deduplicate_places(raw, 46.35885, 14.56795, 10.0)
+    assert len(merged) == 1
+    assert merged[0].subcategory == "shelter_cabin"
+    ranked = rank_and_filter_attractions(merged)
+    assert ranked[0].score >= 35.0
+
+    hut = RawPlace(
+        source="osm",
+        source_id="node/1",
+        name="Zoissova koča",
+        lat=46.344,
+        lon=14.547,
+        category=MainCategory.RECREATION,
+        subcategory="mountain_hut",
+    )
+    ranked_hut = rank_and_filter_attractions(deduplicate_places([hut], 46.344, 14.547, 10.0))
+    assert ranked_hut[0].score >= 24.0

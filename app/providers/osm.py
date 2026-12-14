@@ -337,7 +337,9 @@ class OpenStreetMapProvider(BaseProvider):
 
         # Primary production-friendly global OSM endpoint: QLever OSM Planet
         try:
-            places = await self._fetch_qlever(client, lat, lon, radius_km, headers)
+            places = await self._fetch_qlever(
+                client, lat, lon, radius_km, headers, include_shelters=include_shelters
+            )
             seen_ids = {p.source_id for p in places}
             if has_utilities:
                 util_places = await self._fetch_qlever_utilities(
@@ -420,6 +422,8 @@ class OpenStreetMapProvider(BaseProvider):
         lon: float,
         radius_km: float,
         headers: dict[str, str],
+        *,
+        include_shelters: bool = False,
     ) -> list[RawPlace]:
         query = _build_qlever_query(lat, lon, radius_km)
         payload = await get_json_with_retry(
@@ -467,7 +471,7 @@ class OpenStreetMapProvider(BaseProvider):
                 if key in row:
                     tags[key] = row[key]["value"]
 
-            subcat = classify_osm_tags(tags)
+            subcat = classify_osm_tags(tags, include_shelters=include_shelters)
             if not subcat:
                 continue
 

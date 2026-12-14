@@ -66,6 +66,8 @@ def compute_attraction_score(attr: Attraction) -> float:
     # Utility layers (only returned when explicitly toggled on by the user)
     if attr.subcategory == "shelter_cabin":
         score += 22.0
+    elif attr.subcategory == "mountain_hut":
+        score += 18.0
     elif attr.subcategory == "camp_site":
         score += 20.0
     elif attr.subcategory in {"drinking_water", "bike_repair"}:

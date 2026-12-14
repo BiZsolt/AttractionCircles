@@ -36,6 +36,8 @@ _SUBCATEGORY_SPECIFICITY: dict[str, int] = {
     "historic_monument": 8,
     "unusual_architecture": 8,
     "unesco_heritage": 7,
+    "shelter_cabin": 8,
+    "mountain_hut": 7,
     "historic_building": 5,
     "cultural_landscape": 4,
 }

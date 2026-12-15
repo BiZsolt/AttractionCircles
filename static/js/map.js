@@ -1,6 +1,6 @@
 /** Map setup, base layers, radius circle visualization, GPX route sections, and clustered markers. */
 
-import { formatDistance, t, translateSubcategory } from "./i18n.js?v=18";
+import { formatDistance, t, translateSubcategory } from "./i18n.js?v=19";
 
 export const CATEGORY_COLORS = {
   nature: "#2dd4bf",

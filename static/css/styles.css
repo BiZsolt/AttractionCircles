@@ -1216,6 +1216,26 @@ html, body, #app {
   line-height: 1.35;
 }
 
+.shelter-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 12px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  color: #fde68a;
+  font-size: 0.74rem;
+  line-height: 1.42;
+}
+
+.shelter-warning svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #fbbf24;
+}
+
 .osm-tags-box {
   margin: 12px 0;
   padding: 10px 12px;

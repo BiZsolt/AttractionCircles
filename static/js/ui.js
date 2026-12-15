@@ -1,7 +1,7 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=18";
-import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=18";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=19";
+import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=19";
 
 const SOURCE_SHORT_LABELS = {
   osm: "OSM",
@@ -249,6 +249,18 @@ export function renderDetailPanel(
       </div>`
     : "";
 
+  const isShelter = attr.subcategory === "shelter_cabin";
+  const shelterWarningHtml = isShelter
+    ? `<div class="shelter-warning" role="note">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <span>${escapeHtml(t(lang, "shelterWarning"))}</span>
+      </div>`
+    : "";
+
   contentEl.innerHTML = `
     ${heroHtml}
     <div class="detail-body">
@@ -261,6 +273,7 @@ export function renderDetailPanel(
       <h2 class="detail-title">${escapeHtml(attr.name)}</h2>
       <div class="detail-facts">${facts.join("")}</div>
       <p class="detail-desc">${escapeHtml(attr.description || attr.short_description || t(lang, "noDescFallback"))}</p>
+      ${shelterWarningHtml}
       ${trailHtml}
 
       <div class="nav-section">

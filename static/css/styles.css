@@ -456,6 +456,30 @@ html, body, #app {
   font-variant-numeric: tabular-nums;
 }
 
+.sidebar-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.expand-sheet-btn {
+  display: none;
+  border: 1px solid var(--cyan-dim);
+  background: rgba(92, 242, 228, 0.1);
+  border-radius: var(--radius-sm);
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  cursor: pointer;
+  color: var(--cyan);
+  transition: all 0.15s ease;
+}
+
+.expand-sheet-btn svg {
+  transition: transform 0.2s ease;
+}
+
 .collapse-btn {
   border: 1.5px solid var(--coral-border);
   background: var(--coral-bg);
@@ -1767,7 +1791,9 @@ html, body, #app {
   }
 
   .poi-tree-dropdown {
-    max-height: 215px;
+    position: static;
+    margin-top: 6px;
+    max-height: 240px;
   }
 
   .leaflet-top.leaflet-right {
@@ -1781,8 +1807,111 @@ html, body, #app {
     bottom: 10px;
     width: auto;
     max-width: none;
-    height: 46dvh;
-    max-height: calc(100dvh - 80px);
+    height: 52dvh;
+    max-height: calc(100dvh - 76px);
+    display: block;
+    overflow-y: auto;
+    transition: height 0.22s ease, transform 0.25s ease, opacity 0.2s ease;
+  }
+
+  .sidebar.expanded {
+    height: calc(100dvh - 76px);
+  }
+
+  .sidebar-header {
+    display: contents;
+  }
+
+  .sidebar-title-row {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    padding: 8px 12px 7px;
+    background: #0b1c23;
+    border-bottom: 1px solid rgba(168, 141, 101, 0.24);
+    align-items: center;
+  }
+
+  .sidebar-title-row .eyebrow {
+    display: none;
+  }
+
+  .sidebar-title-row h2 {
+    font-size: 0.92rem;
+  }
+
+  .expand-sheet-btn {
+    display: grid;
+  }
+
+  .sidebar.expanded .expand-sheet-btn svg {
+    transform: rotate(180deg);
+  }
+
+  .gpx-sections-bar,
+  .poi-tree-wrap,
+  .sub-controls {
+    margin-left: 10px;
+    margin-right: 10px;
+  }
+
+  .poi-tree-wrap {
+    margin-top: 7px;
+  }
+
+  .poi-tree-trigger {
+    padding: 6px 9px;
+  }
+
+  .sub-controls {
+    margin-top: 6px;
+    margin-bottom: 4px;
+  }
+
+  .results-list {
+    flex: none;
+    overflow-y: visible;
+    padding: 6px 10px 8px;
+    gap: 6px;
+  }
+
+  .place-card {
+    padding: 7px 9px;
+    gap: 8px;
+  }
+
+  .place-thumb,
+  .place-thumb-placeholder {
+    width: 44px;
+    height: 44px;
+    font-size: 1rem;
+  }
+
+  .place-name {
+    font-size: 0.82rem;
+  }
+
+  .place-badges {
+    margin-top: 3px;
+    gap: 3px;
+  }
+
+  .badge {
+    font-size: 0.61rem;
+    padding: 1px 5px;
+  }
+
+  .place-desc {
+    margin-top: 3px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar-footer {
+    padding: 6px 10px 10px;
+    border-top: 1px solid rgba(168, 141, 101, 0.2);
   }
 
   .sidebar.collapsed {

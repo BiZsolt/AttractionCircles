@@ -5,23 +5,23 @@ import {
   parseGpxText,
   sampleCirclesAlongSection,
   splitTrackIntoSections,
-} from "./gpx.js?v=17";
+} from "./gpx.js?v=18";
 import {
   RADIUS_PRESETS,
   countryCodeToLang,
   detectInitialLanguage,
   formatDistance,
   t,
-} from "./i18n.js?v=17";
-import { createMapController, escapeHtml } from "./map.js?v=17";
+} from "./i18n.js?v=18";
+import { createMapController, escapeHtml } from "./map.js?v=18";
 import {
   getAllPoiTypesSet,
   getBackendFlagsFromSelection,
   getDefaultSightseeingSet,
   getTreeSummaryText,
   renderPoiTree,
-} from "./poiTree.js?v=17";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=17";
+} from "./poiTree.js?v=18";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=18";
 
 function loadInitialPoiSelection() {
   try {
@@ -93,6 +93,7 @@ const el = {
   btnSources: document.getElementById("btn-sources"),
   btnKofiTop: document.getElementById("btn-kofi-top"),
   sidebar: document.getElementById("sidebar"),
+  btnExpandSidebar: document.getElementById("btn-expand-sidebar"),
   reopenBtn: document.getElementById("btn-reopen-sidebar"),
   reopenCount: document.getElementById("reopen-count"),
   gpxSectionsBar: document.getElementById("gpx-sections-bar"),
@@ -872,8 +873,17 @@ el.btnUnescoOnly.addEventListener("click", () => {
   applyFiltersAndRender();
 });
 
+if (el.btnExpandSidebar) {
+  el.btnExpandSidebar.addEventListener("click", () => {
+    const expanded = el.sidebar.classList.toggle("expanded");
+    el.btnExpandSidebar.setAttribute("aria-expanded", String(expanded));
+  });
+}
+
 document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
   closePoiTree();
+  el.sidebar.classList.remove("expanded");
+  if (el.btnExpandSidebar) el.btnExpandSidebar.setAttribute("aria-expanded", "false");
   el.sidebar.classList.add("collapsed");
   el.reopenBtn.classList.remove("hidden");
 });

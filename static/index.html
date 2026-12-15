@@ -25,7 +25,7 @@
     href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=17" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=18" />
 </head>
 <body>
   <div id="app">
@@ -200,11 +200,25 @@
             <h2 id="results-heading" data-i18n="discoveredPlaces">Discovered Places</h2>
             <p class="results-meta" id="results-meta" data-i18n="clickToExplore">Click on the map to explore</p>
           </div>
-          <button type="button" class="collapse-btn" id="btn-toggle-sidebar" title="Collapse results drawer" aria-label="Collapse results drawer">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M15 18l-6-6 6-6"></path>
-            </svg>
-          </button>
+          <div class="sidebar-title-actions">
+            <button
+              type="button"
+              class="expand-sheet-btn"
+              id="btn-expand-sidebar"
+              title="Expand results list"
+              aria-label="Expand results list"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 15l-6-6-6 6"></path>
+              </svg>
+            </button>
+            <button type="button" class="collapse-btn" id="btn-toggle-sidebar" title="Collapse results drawer" aria-label="Collapse results drawer">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M15 18l-6-6 6-6"></path>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <!-- GPX Route Section Selector (shown when a GPX route is loaded) -->
@@ -394,7 +408,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
-  <script type="module" src="/static/js/app.js?v=17"></script>
+  <script type="module" src="/static/js/app.js?v=18"></script>
   <script data-goatcounter="https://attraction-circle.goatcounter.com/count"
           async src="//gc.zgo.at/count.js"></script>
 </body>

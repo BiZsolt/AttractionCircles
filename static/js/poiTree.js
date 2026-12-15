@@ -1,6 +1,6 @@
 /** Unified hierarchical POI Type tree definition, state helpers, and renderer. */
 
-import { t, translateSubcategory } from "./i18n.js?v=17";
+import { t, translateSubcategory } from "./i18n.js?v=18";
 
 export const POI_TREE = [
   {

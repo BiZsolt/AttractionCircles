@@ -5,23 +5,23 @@ import {
   parseGpxText,
   sampleCirclesAlongSection,
   splitTrackIntoSections,
-} from "./gpx.js?v=20";
+} from "./gpx.js?v=21";
 import {
   RADIUS_PRESETS,
   countryCodeToLang,
   detectInitialLanguage,
   formatDistance,
   t,
-} from "./i18n.js?v=20";
-import { createMapController, escapeHtml } from "./map.js?v=20";
+} from "./i18n.js?v=21";
+import { createMapController, escapeHtml } from "./map.js?v=21";
 import {
   getAllPoiTypesSet,
   getBackendFlagsFromSelection,
   getDefaultSightseeingSet,
   getTreeSummaryText,
   renderPoiTree,
-} from "./poiTree.js?v=20";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=20";
+} from "./poiTree.js?v=21";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=21";
 
 function loadInitialPoiSelection() {
   try {
@@ -212,12 +212,9 @@ function refreshPoiTreeUI() {
 function handlePoiSelectionChanged() {
   localStorage.setItem("ac_poi_types", JSON.stringify([...state.selectedPoiTypes]));
   const nextFlags = getBackendFlagsFromSelection(state.selectedPoiTypes);
-  const needsRefetch =
-    nextFlags.includeShelters !== state.backendFlags.includeShelters ||
-    nextFlags.includeWater !== state.backendFlags.includeWater ||
-    nextFlags.includeBikeRepair !== state.backendFlags.includeBikeRepair ||
-    nextFlags.includeBiodiversity !== state.backendFlags.includeBiodiversity ||
-    nextFlags.includeTrails !== state.backendFlags.includeTrails;
+  const needsRefetch = Object.keys(nextFlags).some(
+    (k) => nextFlags[k] !== state.backendFlags[k]
+  );
 
   state.backendFlags = nextFlags;
   refreshPoiTreeUI();

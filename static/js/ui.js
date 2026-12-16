@@ -1,7 +1,7 @@
 /** Sidebar list, attraction detail drawer, directions links, and sources modal. */
 
-import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=20";
-import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=20";
+import { CATEGORY_COLORS, escapeHtml } from "./map.js?v=21";
+import { formatDistance, formatElevation, t, translateSubcategory } from "./i18n.js?v=21";
 
 const SOURCE_SHORT_LABELS = {
   osm: "OSM",

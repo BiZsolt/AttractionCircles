@@ -1236,6 +1236,15 @@ html, body, #app {
   color: #fbbf24;
 }
 
+.detail-phone-link {
+  color: var(--cyan);
+  text-decoration: none;
+}
+
+.detail-phone-link:hover {
+  text-decoration: underline;
+}
+
 .osm-tags-box {
   margin: 12px 0;
   padding: 10px 12px;
@@ -1850,6 +1859,13 @@ html, body, #app {
     background: #0b1c23;
     border-bottom: 1px solid rgba(168, 141, 101, 0.24);
     align-items: center;
+  }
+
+  .loading-bar {
+    position: sticky;
+    top: 48px;
+    z-index: 14;
+    background: #0e2c35;
   }
 
   .sidebar-title-row .eyebrow {

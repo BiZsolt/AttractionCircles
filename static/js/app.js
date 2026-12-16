@@ -5,23 +5,23 @@ import {
   parseGpxText,
   sampleCirclesAlongSection,
   splitTrackIntoSections,
-} from "./gpx.js?v=19";
+} from "./gpx.js?v=20";
 import {
   RADIUS_PRESETS,
   countryCodeToLang,
   detectInitialLanguage,
   formatDistance,
   t,
-} from "./i18n.js?v=19";
-import { createMapController, escapeHtml } from "./map.js?v=19";
+} from "./i18n.js?v=20";
+import { createMapController, escapeHtml } from "./map.js?v=20";
 import {
   getAllPoiTypesSet,
   getBackendFlagsFromSelection,
   getDefaultSightseeingSet,
   getTreeSummaryText,
   renderPoiTree,
-} from "./poiTree.js?v=19";
-import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=19";
+} from "./poiTree.js?v=20";
+import { renderDetailPanel, renderResultsList, renderSourcesStatus } from "./ui.js?v=20";
 
 function loadInitialPoiSelection() {
   try {
@@ -304,6 +304,8 @@ function buildDiscoverParams(lat, lon, radiusKm) {
     include_water: String(state.backendFlags.includeWater),
     include_bike_repair: String(state.backendFlags.includeBikeRepair),
     include_trails: String(state.backendFlags.includeTrails),
+    include_toilets: String(state.backendFlags.includeToilets),
+    include_pit_stops: String(state.backendFlags.includePitStops),
   });
 }
 
@@ -342,22 +344,25 @@ async function fetchAttractions() {
   if (state.abortCtrl) {
     state.abortCtrl.abort();
   }
-  state.abortCtrl = new AbortController();
+  const ctrl = new AbortController();
+  state.abortCtrl = ctrl;
 
   el.loadingText.textContent = t(state.lang, "scanningSources", {
     sources: getActiveScanSourcesLabel(),
   });
   el.btnCancelScan.classList.add("hidden");
   el.loadingBar.classList.remove("hidden");
+  el.sidebar.scrollTop = 0;
 
   try {
     const params = buildDiscoverParams(state.lat, state.lon, state.radiusKm);
     const res = await fetch(`/api/discover?${params}`, {
-      signal: state.abortCtrl.signal,
+      signal: ctrl.signal,
       headers: getDiscoverHeaders(),
     });
     if (!res.ok) throw new Error(`API error (${res.status})`);
     const data = await res.json();
+    if (state.abortCtrl !== ctrl) return;
 
     state.attractions = data.attractions || [];
     state.sources = data.sources || [];
@@ -366,10 +371,12 @@ async function fetchAttractions() {
     renderSourcesStatus(el.sourcesStatusList, state.sources);
     updateStatusSummary(Boolean(data.cached));
   } catch (err) {
-    if (err.name === "AbortError") return;
+    if (err.name === "AbortError" || state.abortCtrl !== ctrl) return;
     el.resultsMeta.textContent = `Error: ${err.message}`;
   } finally {
-    el.loadingBar.classList.add("hidden");
+    if (state.abortCtrl === ctrl) {
+      el.loadingBar.classList.add("hidden");
+    }
   }
 }
 
@@ -451,11 +458,13 @@ async function selectGpxSection(idx, { fitAll = false } = {}) {
   const section = state.gpxSections[idx];
   const circles = sampleCirclesAlongSection(section.points, state.radiusKm);
   if (state.abortCtrl) state.abortCtrl.abort();
-  state.abortCtrl = new AbortController();
+  const ctrl = new AbortController();
+  state.abortCtrl = ctrl;
   state.gpxCancelled = false;
 
   el.btnCancelScan.classList.remove("hidden");
   el.loadingBar.classList.remove("hidden");
+  el.sidebar.scrollTop = 0;
 
   const mergedById = new Map();
   const sourcesMap = new Map();
@@ -472,7 +481,7 @@ async function selectGpxSection(idx, { fitAll = false } = {}) {
       });
       const params = buildDiscoverParams(center.lat, center.lon, state.radiusKm);
       const res = await fetch(`/api/discover?${params}`, {
-        signal: state.abortCtrl.signal,
+        signal: ctrl.signal,
         headers: getDiscoverHeaders(),
       });
       completed += 1;
@@ -510,12 +519,14 @@ async function selectGpxSection(idx, { fitAll = false } = {}) {
     renderSourcesStatus(el.sourcesStatusList, state.sources);
     updateStatusSummary(false);
   } catch (err) {
-    if (err.name !== "AbortError") {
+    if (err.name !== "AbortError" && state.abortCtrl === ctrl) {
       el.resultsMeta.textContent = `Error: ${err.message}`;
     }
   } finally {
-    el.loadingBar.classList.add("hidden");
-    el.btnCancelScan.classList.add("hidden");
+    if (state.abortCtrl === ctrl) {
+      el.loadingBar.classList.add("hidden");
+      el.btnCancelScan.classList.add("hidden");
+    }
   }
 }
 

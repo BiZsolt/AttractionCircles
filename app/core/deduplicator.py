@@ -38,6 +38,8 @@ _SUBCATEGORY_SPECIFICITY: dict[str, int] = {
     "unesco_heritage": 7,
     "shelter_cabin": 8,
     "mountain_hut": 7,
+    "public_toilets": 8,
+    "pit_stops": 8,
     "historic_building": 5,
     "cultural_landscape": 4,
 }
@@ -54,6 +56,8 @@ _GENERIC_UTILITY_PREFIXES: tuple[str, ...] = (
     "drinking water",
     "natural spring (potable)",
     "free / backcountry camp",
+    "public restroom",
+    "café / bakery",
 )
 _MOUNTAIN_STOPWORDS: set[str] = {
     "refuge",

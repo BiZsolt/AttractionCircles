@@ -268,6 +268,14 @@ async def discover_attractions(
         default=True,
         description="Include local and regional marked hiking/cycling trails whose center lies within radius",
     ),
+    include_toilets: bool = Query(
+        default=False,
+        description="Include public restrooms and accessible toilets",
+    ),
+    include_pit_stops: bool = Query(
+        default=False,
+        description="Include cafés, teahouses, and bakeries along the route",
+    ),
     bypass_cache: bool = Query(default=False, description="Force live refresh"),
     x_opentripmap_key: str | None = Header(default=None),
 ) -> DiscoveryResponse:
@@ -281,6 +289,8 @@ async def discover_attractions(
         include_water=include_water,
         include_bike_repair=include_bike_repair,
         include_trails=include_trails,
+        include_toilets=include_toilets,
+        include_pit_stops=include_pit_stops,
         opentripmap_api_key=x_opentripmap_key,
         bypass_cache=bypass_cache,
         http_client=getattr(app.state, "http_client", None),

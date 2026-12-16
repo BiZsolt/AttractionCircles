@@ -1,6 +1,6 @@
 /** Map setup, base layers, radius circle visualization, GPX route sections, and clustered markers. */
 
-import { formatDistance, t, translateSubcategory } from "./i18n.js?v=19";
+import { formatDistance, t, translateSubcategory } from "./i18n.js?v=20";
 
 export const CATEGORY_COLORS = {
   nature: "#2dd4bf",
@@ -23,6 +23,8 @@ const SUBCAT_GLYPHS = {
   bike_repair: "🔧",
   camp_site: "⛺",
   shelter_cabin: "🛖",
+  public_toilets: "🚻",
+  pit_stops: "☕",
 };
 
 export function createMapController(containerId, onLocationSelect) {

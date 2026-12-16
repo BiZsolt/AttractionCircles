@@ -163,6 +163,8 @@ def make_cache_key(
     include_water: bool = False,
     include_bike_repair: bool = False,
     include_trails: bool = True,
+    include_toilets: bool = False,
+    include_pit_stops: bool = False,
 ) -> str:
     """Create a grid-snapped cache key (~100m cell) to boost cache hits on nearby clicks."""
     snap_lat = round(lat, 3)
@@ -175,4 +177,6 @@ def make_cache_key(
         f":wt={int(include_water)}"
         f":bk={int(include_bike_repair)}"
         f":tr={int(include_trails)}"
+        f":wc={int(include_toilets)}"
+        f":ps={int(include_pit_stops)}"
     )

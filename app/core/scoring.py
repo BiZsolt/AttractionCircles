@@ -72,6 +72,8 @@ def compute_attraction_score(attr: Attraction) -> float:
         score += 20.0
     elif attr.subcategory in {"drinking_water", "bike_repair"}:
         score += 16.0
+    elif attr.subcategory in {"public_toilets", "pit_stops"}:
+        score += 14.0
     elif attr.subcategory in {"hiking_trail", "cycling_route", "nature_trail"} and attr.tags.get("osmc_symbol"):
         score += 8.0
 

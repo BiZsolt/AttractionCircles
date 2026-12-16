@@ -51,6 +51,8 @@ SUBCATEGORY_META: dict[str, tuple[MainCategory, str]] = {
     "camp_site": (MainCategory.UTILITIES, "Free / Backcountry Camp"),
     "drinking_water": (MainCategory.UTILITIES, "Drinking Water"),
     "bike_repair": (MainCategory.UTILITIES, "Bike Repair & Shop"),
+    "public_toilets": (MainCategory.UTILITIES, "Public Restroom"),
+    "pit_stops": (MainCategory.UTILITIES, "Pit Stops (coffee, tea, bakery)"),
 }
 
 # Noise OSM tags that must never be promoted as tourist sights
@@ -374,6 +376,8 @@ def classify_osm_tags(
     include_shelters: bool = False,
     include_water: bool = False,
     include_bike_repair: bool = False,
+    include_toilets: bool = False,
+    include_pit_stops: bool = False,
 ) -> str | None:
     """Classify an OSM feature into a subcategory, or return None if noisy/uninteresting."""
     # Optional traveler utility layers (evaluated before noise filter when explicitly enabled)
@@ -404,6 +408,24 @@ def classify_osm_tags(
     if include_bike_repair:
         if tags.get("amenity") == "bicycle_repair_station" or tags.get("shop") == "bicycle":
             return "bike_repair"
+
+    if include_toilets:
+        access_val = (tags.get("access") or "").lower()
+        if tags.get("amenity") == "toilets" and access_val not in {
+            "private",
+            "customers",
+            "no",
+            "staff",
+        }:
+            return "public_toilets"
+
+    if include_pit_stops:
+        if tags.get("amenity") in {"cafe", "teahouse"} or tags.get("shop") in {
+            "bakery",
+            "tea",
+            "coffee",
+        }:
+            return "pit_stops"
 
     for key, blocked_values in NOISE_OSM_VALUES.items():
         val = tags.get(key)

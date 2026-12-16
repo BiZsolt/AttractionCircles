@@ -66,6 +66,8 @@ class DiscoveryService:
         include_water: bool = False,
         include_bike_repair: bool = False,
         include_trails: bool = True,
+        include_toilets: bool = False,
+        include_pit_stops: bool = False,
         opentripmap_api_key: str | None = None,
         bypass_cache: bool = False,
         http_client: httpx.AsyncClient | None = None,
@@ -80,6 +82,8 @@ class DiscoveryService:
             include_water,
             include_bike_repair,
             include_trails,
+            include_toilets,
+            include_pit_stops,
         )
         if not bypass_cache and not opentripmap_api_key:
             cached_payload = self.cache.get(cache_key)
@@ -110,6 +114,8 @@ class DiscoveryService:
                             include_water=include_water,
                             include_bike_repair=include_bike_repair,
                             include_trails=include_trails,
+                            include_toilets=include_toilets,
+                            include_pit_stops=include_pit_stops,
                             opentripmap_api_key=opentripmap_api_key,
                         )
                         for provider in self.providers

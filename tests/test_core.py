@@ -352,3 +352,30 @@ def test_wilderness_hut_keeps_shelter_cabin_and_mountain_hut_scores_above_cutoff
     )
     ranked_hut = rank_and_filter_attractions(deduplicate_places([hut], 46.344, 14.547, 10.0))
     assert ranked_hut[0].score >= 24.0
+
+
+def test_public_toilets_and_pit_stops_classification_and_queries():
+    from app.providers.osm import _build_qlever_pit_stops_query, _build_qlever_utility_query
+
+    assert classify_osm_tags({"amenity": "toilets"}) is None
+    assert classify_osm_tags({"amenity": "toilets"}, include_toilets=True) == "public_toilets"
+    assert classify_osm_tags({"amenity": "toilets", "access": "customers"}, include_toilets=True) is None
+    assert classify_osm_tags({"amenity": "toilets", "access": "private"}, include_toilets=True) is None
+
+    assert classify_osm_tags({"amenity": "cafe"}) is None
+    assert classify_osm_tags({"amenity": "cafe"}, include_pit_stops=True) == "pit_stops"
+    assert classify_osm_tags({"shop": "bakery"}, include_pit_stops=True) == "pit_stops"
+    assert classify_osm_tags({"shop": "tea"}, include_pit_stops=True) == "pit_stops"
+
+    q_wc = _build_qlever_utility_query(
+        47.5, 19.0, 5.0, include_shelters=False, include_water=False, include_bike_repair=False, include_toilets=True
+    )
+    assert '"toilets"' in q_wc
+    assert "osmkey:amenity ?amenity" in q_wc
+
+    q_ps = _build_qlever_pit_stops_query(47.5, 19.0, 5.0)
+    assert '"cafe"' in q_ps
+    assert '"bakery"' in q_ps
+    assert "opening_hours" in q_ps
+    assert "phone" in q_ps
+    assert "website" in q_ps

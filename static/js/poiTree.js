@@ -1,6 +1,6 @@
 /** Unified hierarchical POI Type tree definition, state helpers, and renderer. */
 
-import { t, translateSubcategory } from "./i18n.js?v=19";
+import { t, translateSubcategory } from "./i18n.js?v=20";
 
 export const POI_TREE = [
   {
@@ -83,6 +83,8 @@ export const POI_TREE = [
       "camp_site",
       "drinking_water",
       "bike_repair",
+      "public_toilets",
+      "pit_stops",
     ],
   },
 ];
@@ -92,6 +94,8 @@ const EXTRA_SUBCATS = new Set([
   "camp_site",
   "drinking_water",
   "bike_repair",
+  "public_toilets",
+  "pit_stops",
   "biodiversity",
 ]);
 
@@ -124,6 +128,8 @@ export function getBackendFlagsFromSelection(selectedSet) {
     includeShelters: selectedSet.has("shelter_cabin") || selectedSet.has("camp_site"),
     includeWater: selectedSet.has("drinking_water"),
     includeBikeRepair: selectedSet.has("bike_repair"),
+    includeToilets: selectedSet.has("public_toilets"),
+    includePitStops: selectedSet.has("pit_stops"),
     includeBiodiversity: selectedSet.has("biodiversity"),
     includeTrails:
       selectedSet.has("hiking_trail") ||
